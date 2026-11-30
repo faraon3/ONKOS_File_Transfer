@@ -21,6 +21,7 @@ namespace ONKOS.Core.Security
     {
         Pending = 0,
         Approved = 1,
+        Authorized = 1,
         Rejected = 2
     }
 
