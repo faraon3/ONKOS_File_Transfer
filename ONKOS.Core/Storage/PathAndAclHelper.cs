@@ -41,7 +41,7 @@ namespace ONKOS.Core.Storage
             Directory.CreateDirectory(SecurityFolder);
             TryGrantAuthenticatedUsersModify(BaseDataFolder);
             TryGrantAuthenticatedUsersModify(LogsFolder);
-            TryRestrictSecurityFolder(SecurityFolder);
+            TryGrantAuthenticatedUsersModify(SecurityFolder);
         }
 
         public static void EnsureInboxReady(string inboxPath)
@@ -138,28 +138,7 @@ namespace ONKOS.Core.Storage
 
         public static void TryRestrictSecurityFolder(string folderPath)
         {
-            try
-            {
-                if (!Directory.Exists(folderPath))
-                    return;
-
-                var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-                var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-                var localServiceSid = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
-
-                DirectorySecurity security = Directory.GetAccessControl(folderPath);
-                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-                security.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-                security.AddAccessRule(new FileSystemAccessRule(systemSid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-                security.AddAccessRule(new FileSystemAccessRule(localServiceSid, FileSystemRights.Modify, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-                Directory.SetAccessControl(folderPath, security);
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-            catch (IOException)
-            {
-            }
+            TryGrantAuthenticatedUsersModify(folderPath);
         }
 
         public static void TryRestrictFileToAdminsAndService(string filePath)
@@ -169,15 +148,9 @@ namespace ONKOS.Core.Storage
                 if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
                     return;
 
-                var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-                var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-                var localServiceSid = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
-
+                var authUsers = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
                 FileSecurity security = File.GetAccessControl(filePath);
-                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-                security.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl, AccessControlType.Allow));
-                security.AddAccessRule(new FileSystemAccessRule(systemSid, FileSystemRights.FullControl, AccessControlType.Allow));
-                security.AddAccessRule(new FileSystemAccessRule(localServiceSid, FileSystemRights.Read, AccessControlType.Allow));
+                security.AddAccessRule(new FileSystemAccessRule(authUsers, FileSystemRights.Modify, AccessControlType.Allow));
                 File.SetAccessControl(filePath, security);
             }
             catch (UnauthorizedAccessException)
