@@ -554,6 +554,21 @@ namespace ONKOS.UI
             LayoutDropZoneControls();
         }
 
+        private static void RunFireAndForget(Task task, string context)
+        {
+            if (task == null)
+                return;
+
+            task.ContinueWith(t =>
+            {
+                if (t.IsFaulted && t.Exception != null)
+                {
+                    Exception ex = t.Exception.GetBaseException();
+                    FileLogger.Instance.Warn("UI.Task", $"Error en '{context}': {ex.Message}");
+                }
+            }, TaskContinuationOptions.OnlyOnFaulted);
+        }
+
         private static void DisposeAndClearControls(Control container)
         {
             if (container == null)
@@ -1433,14 +1448,18 @@ namespace ONKOS.UI
                 bool isRunning = job.State == QueueJobState.Running;
                 bool showTechDetail = _expandedQueueErrors.ContainsKey(jobKey);
 
-                int cardHeight = isFailed ? (showTechDetail ? 114 : 84) : (isRunning ? 76 : 58);
+                int cardHeight = isFailed ? (showTechDetail ? 116 : 86) : (isRunning ? 76 : 58);
+
+                Color cardBg = isFailed
+                    ? (_palette.IsDark ? Color.FromArgb(46, 24, 28) : Color.FromArgb(255, 244, 245))
+                    : _palette.SurfaceBg;
 
                 var card = new DoubleBufferedPanel
                 {
                     Width = cardWidth,
                     Height = cardHeight,
                     Location = new Point(2, yPos),
-                    BackColor = isFailed ? Color.FromArgb(20, _palette.StatusError) : _palette.SurfaceBg
+                    BackColor = cardBg
                 };
 
                 var tag = new QueueCardTag
@@ -1502,19 +1521,27 @@ namespace ONKOS.UI
                     var btnRetry = new Button
                     {
                         Text = "Reintentar",
-                        Size = new Size(84, 24),
-                        Location = new Point(card.Width - 96, 12)
+                        Size = new Size(86, 26),
+                        Location = new Point(card.Width - 100, 12),
+                        FlatStyle = FlatStyle.Flat,
+                        BackColor = _palette.ElevatedSurfaceBg,
+                        ForeColor = _palette.TextPrimary,
+                        Cursor = Cursors.Hand
                     };
-                    ThemeManager.ConfigureSmoothButton(btnRetry, _palette, ButtonVariant.Secondary, 8);
+                    btnRetry.FlatAppearance.BorderSize = 1;
+                    btnRetry.FlatAppearance.BorderColor = _palette.BorderSoft;
                     btnRetry.Click += (s, e) => _queue.RetryFailedJobs();
 
                     var lnkTech = new LinkLabel
                     {
                         Text = showTechDetail ? "ocultar detalle" : "ver detalle técnico",
                         Font = ThemeManager.SecondaryFont,
-                        LinkColor = _palette.TextSecondary,
+                        BackColor = cardBg,
+                        LinkColor = _palette.AccentStart,
+                        ActiveLinkColor = _palette.AccentEnd,
+                        VisitedLinkColor = _palette.AccentStart,
                         LinkBehavior = LinkBehavior.HoverUnderline,
-                        Location = new Point(card.Width - 126, 56),
+                        Location = new Point(card.Width - 134, 56),
                         AutoSize = true
                     };
                     lnkTech.Click += (s, e) =>
@@ -1559,7 +1586,7 @@ namespace ONKOS.UI
                         : (curPaused ? _palette.StatusWarning : (curFailed ? _palette.StatusError : _palette.AccentStart));
                     LineIcons.DrawIcon(e.Graphics, stIcon, new Rectangle(12, 14, 22, 22), stColor, 1.7F);
 
-                    int titleRightMargin = curFailed ? 112 : 96;
+                    int titleRightMargin = curFailed ? 114 : 96;
                     TextRenderer.DrawText(
                         e.Graphics,
                         curJob.ItemName ?? string.Empty,
@@ -1649,12 +1676,12 @@ namespace ONKOS.UI
                         if (!string.IsNullOrWhiteSpace(curJob.SuggestedAction))
                             friendly += " " + curJob.SuggestedAction;
 
-                        int msgWidth = Math.Max(80, card.Width - 146);
+                        int msgWidth = Math.Max(80, card.Width - 154);
                         TextRenderer.DrawText(
                             e.Graphics,
                             friendly,
                             ThemeManager.SecondaryFont,
-                            new Rectangle(14, 54, msgWidth, 22),
+                            new Rectangle(14, 55, msgWidth, 22),
                             _palette.StatusError,
                             TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
@@ -1664,7 +1691,7 @@ namespace ONKOS.UI
                                 e.Graphics,
                                 $"Detalle: {curJob.ErrorMessage}",
                                 ThemeManager.SecondaryFont,
-                                new Rectangle(14, 82, card.Width - 28, 24),
+                                new Rectangle(14, 84, card.Width - 28, 24),
                                 _palette.TextSecondary,
                                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
                         }
@@ -1730,7 +1757,7 @@ namespace ONKOS.UI
             {
                 var dropped = e.Data.GetData(DataFormats.FileDrop) as string[];
                 if (dropped != null)
-                    _ = AddPathsAsync(dropped);
+                    RunFireAndForget(AddPathsAsync(dropped), "AddPathsAsync(DragDrop)");
             }
         }
 
@@ -1739,7 +1766,7 @@ namespace ONKOS.UI
             using (var ofd = new OpenFileDialog { Multiselect = true, Title = UiResources.AppTitle })
             {
                 if (ofd.ShowDialog(this) == DialogResult.OK)
-                    _ = AddPathsAsync(ofd.FileNames);
+                    RunFireAndForget(AddPathsAsync(ofd.FileNames), "AddPathsAsync(OpenFileDialog)");
             }
         }
 
@@ -1748,7 +1775,7 @@ namespace ONKOS.UI
             using (var fbd = new FolderBrowserDialog { Description = UiResources.AppTitle })
             {
                 if (fbd.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(fbd.SelectedPath))
-                    _ = AddPathsAsync(new[] { fbd.SelectedPath });
+                    RunFireAndForget(AddPathsAsync(new[] { fbd.SelectedPath }), "AddPathsAsync(FolderBrowserDialog)");
             }
         }
 
@@ -1787,7 +1814,7 @@ namespace ONKOS.UI
             _selectedPaths.RemoveAt(index);
             _hoveredFileIndex = -1;
             SyncVisualState();
-            _ = RecalculateSelectionSizeAsync();
+            RunFireAndForget(RecalculateSelectionSizeAsync(), "RecalculateSelectionSizeAsync(RemovePathAt)");
         }
 
         private async Task RecalculateSelectionSizeAsync()
