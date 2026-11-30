@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
+using System.Media;
 using System.Windows.Forms;
 using ONKOS.Core.Notifications;
+using ONKOS.Core.Storage;
 
 namespace ONKOS.UI
 {
@@ -118,6 +121,7 @@ namespace ONKOS.UI
             Shown += (s, e) =>
             {
                 ActiveToasts.Add(this);
+                PlayNotificationSound(_record.Category);
                 _animTimer.Start();
                 _closeTimer.Start();
             };
@@ -131,6 +135,61 @@ namespace ONKOS.UI
                 _closeTimer.Stop();
                 _closeTimer.Dispose();
             };
+        }
+
+        public static bool IsSoundEnabled()
+        {
+            try
+            {
+                string flagFile = Path.Combine(PathAndAclHelper.BaseDataFolder, "sonido_notificaciones.txt");
+                if (!File.Exists(flagFile))
+                    return true;
+                string raw = File.ReadAllText(flagFile).Trim();
+                return !string.Equals(raw, "0", StringComparison.OrdinalIgnoreCase) &&
+                       !string.Equals(raw, "false", StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+
+        public static void SetSoundEnabled(bool enabled)
+        {
+            try
+            {
+                PathAndAclHelper.EnsureBaseAndLogsFolders();
+                string flagFile = Path.Combine(PathAndAclHelper.BaseDataFolder, "sonido_notificaciones.txt");
+                File.WriteAllText(flagFile, enabled ? "1" : "0");
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private static void PlayNotificationSound(NotificationCategory category)
+        {
+            if (!IsSoundEnabled())
+                return;
+
+            try
+            {
+                switch (category)
+                {
+                    case NotificationCategory.Error:
+                        SystemSounds.Hand.Play();
+                        break;
+                    case NotificationCategory.AuthorizationRequest:
+                        SystemSounds.Exclamation.Play();
+                        break;
+                    default:
+                        SystemSounds.Asterisk.Play();
+                        break;
+                }
+            }
+            catch (Exception)
+            {
+            }
         }
 
         private static void RepositionRemainingToasts()
