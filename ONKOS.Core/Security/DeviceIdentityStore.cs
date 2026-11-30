@@ -89,6 +89,21 @@ namespace ONKOS.Core.Security
             }
         }
 
+        public static string GetOrCreateThumbprintSha256()
+        {
+            try
+            {
+                using (X509Certificate2 cert = GetOrCreateCertificate())
+                {
+                    return ComputeThumbprintSha256(cert);
+                }
+            }
+            catch
+            {
+                return TryGetLocalFingerprintSha256();
+            }
+        }
+
         public static string TryGetLocalFingerprintSha256()
         {
             try
