@@ -28,12 +28,29 @@ namespace ONKOS.Core.Transfers
         Cancelled = 7
     }
 
+    public enum QueueJobState
+    {
+        Queued = 0,
+        Preparing = 1,
+        Sending = 2,
+        WaitingApproval = 3,
+        Completed = 4,
+        Paused = 5,
+        Failed = 6,
+        Cancelled = 7
+    }
+
     public sealed class TransferQueueJob
     {
         public string JobId { get; set; }
         public string SourcePath { get; set; }
         public string DisplayName { get; set; }
         public long SizeBytes { get; set; }
+        public long TotalBytes { get; set; }
+        public long SentBytes { get; set; }
+        public double BytesPerSecond { get; set; }
+        public TimeSpan? EstimatedRemaining { get; set; }
+        public string SuggestedAction { get; set; }
         public string TargetIp { get; set; }
         public string TargetName { get; set; }
         public string SenderName { get; set; }
@@ -55,6 +72,23 @@ namespace ONKOS.Core.Transfers
             set => DisplayName = value;
         }
 
+        public string ItemName
+        {
+            get => DisplayName;
+            set => DisplayName = value;
+        }
+
+        public string TargetLabel
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(TargetName) && !string.IsNullOrWhiteSpace(TargetIp) &&
+                    !string.Equals(TargetName.Trim(), TargetIp.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return $"{TargetName.Trim()} ({TargetIp.Trim()})";
+                return !string.IsNullOrWhiteSpace(TargetName) ? TargetName.Trim() : (TargetIp ?? string.Empty);
+            }
+        }
+
         public QueueItemState Status
         {
             get => State;
@@ -68,9 +102,16 @@ namespace ONKOS.Core.Transfers
         public string SourcePath { get; set; }
         public string DisplayName { get; set; }
         public string FileName { get; set; }
+        public string ItemName { get; set; }
         public long SizeBytes { get; set; }
+        public long TotalBytes { get; set; }
+        public long SentBytes { get; set; }
+        public double BytesPerSecond { get; set; }
+        public TimeSpan? EstimatedRemaining { get; set; }
+        public string SuggestedAction { get; set; }
         public string TargetIp { get; set; }
         public string TargetName { get; set; }
+        public string TargetLabel { get; set; }
         public QueueItemState State { get; set; }
         public QueueItemState Status { get; set; }
         public int ProgressPercent { get; set; }
@@ -85,15 +126,27 @@ namespace ONKOS.Core.Transfers
             if (q == null)
                 return new TransferJob();
 
+            long total = q.TotalBytes > 0L ? q.TotalBytes : q.SizeBytes;
+            long sent = q.SentBytes > 0L
+                ? q.SentBytes
+                : (q.State == QueueItemState.Completed ? total : (total * Math.Max(0, Math.Min(100, q.ProgressPercent))) / 100L);
+
             return new TransferJob
             {
                 JobId = q.JobId,
                 SourcePath = q.SourcePath,
                 DisplayName = q.DisplayName,
                 FileName = q.DisplayName,
-                SizeBytes = q.SizeBytes,
+                ItemName = q.DisplayName,
+                SizeBytes = total,
+                TotalBytes = total,
+                SentBytes = sent,
+                BytesPerSecond = q.BytesPerSecond,
+                EstimatedRemaining = q.EstimatedRemaining,
+                SuggestedAction = q.SuggestedAction ?? string.Empty,
                 TargetIp = q.TargetIp,
                 TargetName = q.TargetName,
+                TargetLabel = q.TargetLabel,
                 State = q.State,
                 Status = q.State,
                 ProgressPercent = q.ProgressPercent,
@@ -131,6 +184,8 @@ namespace ONKOS.Core.Transfers
         private readonly int _port;
         private readonly int _maxRetries;
         private volatile bool _globalPaused;
+        private string _senderName = string.Empty;
+        private string _senderArea = string.Empty;
         private bool _disposed;
 
         public event Action<TransferQueueJob> JobUpdated;
@@ -144,6 +199,12 @@ namespace ONKOS.Core.Transfers
 
             CleanupOrphanTempFiles();
             _workerTask = Task.Run(() => WorkerLoopAsync(_lifecycleCts.Token));
+        }
+
+        public void SetLocalProfile(string senderName, string senderArea)
+        {
+            _senderName = senderName ?? string.Empty;
+            _senderArea = senderArea ?? string.Empty;
         }
 
         public IReadOnlyList<TransferQueueJob> GetJobs()
@@ -161,13 +222,57 @@ namespace ONKOS.Core.Transfers
                 .ToList();
         }
 
+        public IReadOnlyList<TransferJob> GetSnapshot()
+        {
+            return GetAllJobs();
+        }
+
+        public void PauseAll()
+        {
+            SetGlobalPaused(true);
+        }
+
+        public void ResumeAll()
+        {
+            SetGlobalPaused(false);
+        }
+
+        public void CancelAllActive()
+        {
+            foreach (TransferQueueJob job in _jobs.Values)
+            {
+                if (job.State == QueueItemState.Queued ||
+                    job.State == QueueItemState.Preparing ||
+                    job.State == QueueItemState.Sending ||
+                    job.State == QueueItemState.Paused ||
+                    job.State == QueueItemState.WaitingApproval)
+                {
+                    CancelJob(job.JobId);
+                }
+            }
+        }
+
+        public void RetryFailedJobs()
+        {
+            foreach (TransferQueueJob job in _jobs.Values)
+            {
+                if (job.State == QueueItemState.Failed ||
+                    job.State == QueueItemState.Cancelled ||
+                    job.State == QueueItemState.WaitingApproval)
+                {
+                    RetryJob(job.JobId);
+                }
+            }
+        }
+
         public void SetGlobalPaused(bool paused)
         {
             _globalPaused = paused;
             foreach (TransferQueueJob job in _jobs.Values)
             {
-                if (paused && (job.State == QueueItemState.Queued || job.State == QueueItemState.Sending))
+                if (paused && (job.State == QueueItemState.Queued || job.State == QueueItemState.Sending || job.State == QueueItemState.Preparing))
                 {
+                    CancelJobToken(job.JobId);
                     job.State = QueueItemState.Paused;
                     job.StatusMessage = "En pausa";
                     job.UpdatedUtc = DateTime.UtcNow;
@@ -245,6 +350,9 @@ namespace ONKOS.Core.Transfers
             {
                 job.Attempt = 0;
                 job.ProgressPercent = 0;
+                job.SentBytes = 0L;
+                job.EstimatedRemaining = null;
+                job.SuggestedAction = string.Empty;
                 job.ErrorMessage = string.Empty;
                 job.State = QueueItemState.Queued;
                 job.StatusMessage = "Reintentando envío";
@@ -257,8 +365,8 @@ namespace ONKOS.Core.Transfers
         public IReadOnlyList<TransferJob> Enqueue(
             IEnumerable<string> sourcePaths,
             IEnumerable<PeerInfo> targets,
-            string senderName = "",
-            string senderArea = "")
+            string senderName = null,
+            string senderArea = null)
         {
             return EnqueueBatch(sourcePaths, targets, senderName, senderArea)
                 .Select(TransferJob.FromQueueJob)
@@ -268,9 +376,12 @@ namespace ONKOS.Core.Transfers
         public IReadOnlyList<TransferQueueJob> EnqueueBatch(
             IEnumerable<string> sourcePaths,
             IEnumerable<PeerInfo> targets,
-            string senderName,
-            string senderArea)
+            string senderName = null,
+            string senderArea = null)
         {
+            string effectiveSenderName = !string.IsNullOrWhiteSpace(senderName) ? senderName : _senderName;
+            string effectiveSenderArea = !string.IsNullOrWhiteSpace(senderArea) ? senderArea : _senderArea;
+
             var createdJobs = new List<TransferQueueJob>();
             List<string> paths = (sourcePaths ?? Enumerable.Empty<string>())
                 .Where(p => !string.IsNullOrWhiteSpace(p) && (File.Exists(p) || Directory.Exists(p)))
@@ -320,10 +431,15 @@ namespace ONKOS.Core.Transfers
                         SourcePath = rawPath,
                         DisplayName = displayName,
                         SizeBytes = prep.PayloadBytes,
+                        TotalBytes = prep.PayloadBytes,
+                        SentBytes = 0L,
+                        BytesPerSecond = 0.0,
+                        EstimatedRemaining = null,
+                        SuggestedAction = string.Empty,
                         TargetIp = ip,
                         TargetName = peerName,
-                        SenderName = senderName ?? string.Empty,
-                        SenderArea = senderArea ?? string.Empty,
+                        SenderName = effectiveSenderName,
+                        SenderArea = effectiveSenderArea,
                         State = _globalPaused ? QueueItemState.Paused : QueueItemState.Queued,
                         ProgressPercent = 0,
                         Attempt = 0,
@@ -451,6 +567,7 @@ namespace ONKOS.Core.Transfers
 
                     job.Attempt = attempt;
                     job.State = QueueItemState.Sending;
+                    job.SuggestedAction = string.Empty;
                     job.StatusMessage = attempt == 1 ? "Enviando..." : $"Reintentando ({attempt}/{_maxRetries})...";
                     job.UpdatedUtc = DateTime.UtcNow;
                     NotifyUpdated(job);
@@ -459,8 +576,12 @@ namespace ONKOS.Core.Transfers
                     {
                         await SendPackageAsync(job, jobCts.Token).ConfigureAwait(false);
 
+                        long total = job.TotalBytes > 0L ? job.TotalBytes : job.SizeBytes;
                         job.State = QueueItemState.Completed;
+                        job.SentBytes = total;
                         job.ProgressPercent = 100;
+                        job.EstimatedRemaining = TimeSpan.Zero;
+                        job.SuggestedAction = string.Empty;
                         job.StatusMessage = "Enviado";
                         job.ErrorMessage = string.Empty;
                         job.UpdatedUtc = DateTime.UtcNow;
@@ -475,6 +596,8 @@ namespace ONKOS.Core.Transfers
                     catch (UnauthorizedAccessException ex)
                     {
                         job.State = QueueItemState.WaitingApproval;
+                        job.EstimatedRemaining = null;
+                        job.SuggestedAction = "Solicita o aprueba el equipo en Sistemas y reintenta.";
                         job.StatusMessage = string.IsNullOrWhiteSpace(ex.Message)
                             ? "Pendiente de aprobación por Sistemas"
                             : ex.Message;
@@ -492,6 +615,8 @@ namespace ONKOS.Core.Transfers
                         {
                             string friendly = FormatFriendlyError(ex);
                             job.State = QueueItemState.Failed;
+                            job.EstimatedRemaining = null;
+                            job.SuggestedAction = "Verifica que el equipo destino esté encendido y conectado, luego reintenta.";
                             job.StatusMessage = friendly;
                             job.ErrorMessage = friendly;
                             job.UpdatedUtc = DateTime.UtcNow;
@@ -523,9 +648,12 @@ namespace ONKOS.Core.Transfers
                 job.PreparedPackagePath = recreated.PackagePath;
                 job.PreparedSha256 = recreated.Sha256Hex;
                 job.SizeBytes = recreated.PayloadBytes;
+                job.TotalBytes = recreated.PayloadBytes;
                 job.IsPreparedZip = recreated.IsZip;
             }
 
+            long totalBytes = job.TotalBytes > 0L ? job.TotalBytes : job.SizeBytes;
+            job.TotalBytes = totalBytes;
             int ioTimeout = _limits.IoTimeoutMs > 0 ? _limits.IoTimeoutMs : 30000;
 
             using (var tcp = new TcpClient())
@@ -557,7 +685,7 @@ namespace ONKOS.Core.Transfers
                     var item = new ManifestItem
                     {
                         RelativePath = wireName,
-                        SizeBytes = job.SizeBytes,
+                        SizeBytes = totalBytes,
                         Sha256Hex = job.PreparedSha256,
                         IsDirectory = false
                     };
@@ -596,12 +724,14 @@ namespace ONKOS.Core.Transfers
 
                         byte[] buffer = new byte[81920];
                         long sent = 0L;
+                        DateTime startUtc = DateTime.UtcNow;
+
                         using (var fs = new FileStream(job.PreparedPackagePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan))
                         {
-                            while (sent < job.SizeBytes)
+                            while (sent < totalBytes)
                             {
                                 token.ThrowIfCancellationRequested();
-                                int toRead = (int)Math.Min(buffer.Length, job.SizeBytes - sent);
+                                int toRead = (int)Math.Min(buffer.Length, totalBytes - sent);
                                 int read = await ReadStreamChunkWithTimeoutAsync(fs, buffer, 0, toRead, ioTimeout, token).ConfigureAwait(false);
                                 if (read <= 0)
                                     throw new EndOfStreamException("Lectura incompleta del archivo de origen.");
@@ -609,7 +739,16 @@ namespace ONKOS.Core.Transfers
                                 await WriteStreamChunkWithTimeoutAsync(ssl, buffer, 0, read, ioTimeout, token).ConfigureAwait(false);
                                 sent += read;
 
-                                int pct = job.SizeBytes > 0L ? (int)Math.Min(99L, (sent * 100L) / job.SizeBytes) : 99;
+                                double elapsedSec = Math.Max(0.05, (DateTime.UtcNow - startUtc).TotalSeconds);
+                                job.SentBytes = sent;
+                                job.BytesPerSecond = sent / elapsedSec;
+                                if (job.BytesPerSecond > 1.0 && totalBytes > sent)
+                                {
+                                    double remSec = (totalBytes - sent) / job.BytesPerSecond;
+                                    job.EstimatedRemaining = TimeSpan.FromSeconds(Math.Min(86400.0, remSec));
+                                }
+
+                                int pct = totalBytes > 0L ? (int)Math.Min(99L, (sent * 100L) / totalBytes) : 99;
                                 if (pct != job.ProgressPercent)
                                 {
                                     job.ProgressPercent = pct;
