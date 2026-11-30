@@ -16,11 +16,12 @@ using ONKOS.Core.Security;
 
 namespace ONKOS.Core.Transfers
 {
-    public enum QueueItemState
+    public enum QueueJobState
     {
         Queued = 0,
         Preparing = 1,
         Sending = 2,
+        Running = 2,
         WaitingApproval = 3,
         Completed = 4,
         Paused = 5,
@@ -28,11 +29,12 @@ namespace ONKOS.Core.Transfers
         Cancelled = 7
     }
 
-    public enum QueueJobState
+    public enum QueueItemState
     {
         Queued = 0,
         Preparing = 1,
         Sending = 2,
+        Running = 2,
         WaitingApproval = 3,
         Completed = 4,
         Paused = 5,
@@ -55,7 +57,7 @@ namespace ONKOS.Core.Transfers
         public string TargetName { get; set; }
         public string SenderName { get; set; }
         public string SenderArea { get; set; }
-        public QueueItemState State { get; set; }
+        public QueueJobState State { get; set; }
         public int ProgressPercent { get; set; }
         public int Attempt { get; set; }
         public string StatusMessage { get; set; }
@@ -89,7 +91,7 @@ namespace ONKOS.Core.Transfers
             }
         }
 
-        public QueueItemState Status
+        public QueueJobState Status
         {
             get => State;
             set => State = value;
@@ -112,8 +114,8 @@ namespace ONKOS.Core.Transfers
         public string TargetIp { get; set; }
         public string TargetName { get; set; }
         public string TargetLabel { get; set; }
-        public QueueItemState State { get; set; }
-        public QueueItemState Status { get; set; }
+        public QueueJobState State { get; set; }
+        public QueueJobState Status { get; set; }
         public int ProgressPercent { get; set; }
         public int Attempt { get; set; }
         public string StatusMessage { get; set; }
@@ -129,7 +131,7 @@ namespace ONKOS.Core.Transfers
             long total = q.TotalBytes > 0L ? q.TotalBytes : q.SizeBytes;
             long sent = q.SentBytes > 0L
                 ? q.SentBytes
-                : (q.State == QueueItemState.Completed ? total : (total * Math.Max(0, Math.Min(100, q.ProgressPercent))) / 100L);
+                : (q.State == QueueJobState.Completed ? total : (total * Math.Max(0, Math.Min(100, q.ProgressPercent))) / 100L);
 
             return new TransferJob
             {
@@ -178,8 +180,9 @@ namespace ONKOS.Core.Transfers
             new ConcurrentDictionary<string, CancellationTokenSource>(StringComparer.OrdinalIgnoreCase);
 
         private readonly SemaphoreSlim _workerSignal = new SemaphoreSlim(0);
-        private readonly CancellationTokenSource _lifecycleCts = new CancellationTokenSource();
-        private readonly Task _workerTask;
+        private readonly object _lifecycleSync = new object();
+        private CancellationTokenSource _lifecycleCts;
+        private Task _workerTask;
         private readonly TransferLimits _limits;
         private readonly int _port;
         private readonly int _maxRetries;
@@ -190,6 +193,8 @@ namespace ONKOS.Core.Transfers
 
         public event Action<TransferQueueJob> JobUpdated;
         public event Action<TransferJob> TransferUpdated;
+        public event Action QueueChanged;
+        public event Action<IReadOnlyList<TransferJob>> BatchCompleted;
 
         public TransferQueueManager(int port = 5050, int maxRetries = 3, TransferLimits limits = null)
         {
@@ -198,10 +203,30 @@ namespace ONKOS.Core.Transfers
             _limits = limits ?? new TransferLimits();
 
             CleanupOrphanTempFiles();
-            _workerTask = Task.Run(() => WorkerLoopAsync(_lifecycleCts.Token));
+            EnsureStarted();
         }
 
-        public void SetLocalProfile(string senderName, string senderArea)
+        public void EnsureStarted()
+        {
+            if (_disposed)
+                return;
+
+            lock (_lifecycleSync)
+            {
+                if (_lifecycleCts == null || _lifecycleCts.IsCancellationRequested)
+                {
+                    _lifecycleCts?.Dispose();
+                    _lifecycleCts = new CancellationTokenSource();
+                    _workerTask = Task.Run(() => WorkerLoopAsync(_lifecycleCts.Token));
+                }
+                else if (_workerTask == null || _workerTask.IsCompleted)
+                {
+                    _workerTask = Task.Run(() => WorkerLoopAsync(_lifecycleCts.Token));
+                }
+            }
+        }
+
+        public void SetLocalProfile(string senderName, string senderArea = "")
         {
             _senderName = senderName ?? string.Empty;
             _senderArea = senderArea ?? string.Empty;
@@ -214,7 +239,7 @@ namespace ONKOS.Core.Transfers
                 .ToList();
         }
 
-        public IReadOnlyList<TransferJob> GetAllJobs()
+        public List<TransferJob> GetAllJobs()
         {
             return _jobs.Values
                 .OrderBy(j => j.CreatedUtc)
@@ -222,7 +247,7 @@ namespace ONKOS.Core.Transfers
                 .ToList();
         }
 
-        public IReadOnlyList<TransferJob> GetSnapshot()
+        public List<TransferJob> GetSnapshot()
         {
             return GetAllJobs();
         }
@@ -241,11 +266,11 @@ namespace ONKOS.Core.Transfers
         {
             foreach (TransferQueueJob job in _jobs.Values)
             {
-                if (job.State == QueueItemState.Queued ||
-                    job.State == QueueItemState.Preparing ||
-                    job.State == QueueItemState.Sending ||
-                    job.State == QueueItemState.Paused ||
-                    job.State == QueueItemState.WaitingApproval)
+                if (job.State == QueueJobState.Queued ||
+                    job.State == QueueJobState.Preparing ||
+                    job.State == QueueJobState.Sending ||
+                    job.State == QueueJobState.Paused ||
+                    job.State == QueueJobState.WaitingApproval)
                 {
                     CancelJob(job.JobId);
                 }
@@ -256,9 +281,9 @@ namespace ONKOS.Core.Transfers
         {
             foreach (TransferQueueJob job in _jobs.Values)
             {
-                if (job.State == QueueItemState.Failed ||
-                    job.State == QueueItemState.Cancelled ||
-                    job.State == QueueItemState.WaitingApproval)
+                if (job.State == QueueJobState.Failed ||
+                    job.State == QueueJobState.Cancelled ||
+                    job.State == QueueJobState.WaitingApproval)
                 {
                     RetryJob(job.JobId);
                 }
@@ -270,25 +295,29 @@ namespace ONKOS.Core.Transfers
             _globalPaused = paused;
             foreach (TransferQueueJob job in _jobs.Values)
             {
-                if (paused && (job.State == QueueItemState.Queued || job.State == QueueItemState.Sending || job.State == QueueItemState.Preparing))
+                if (paused && (job.State == QueueJobState.Queued || job.State == QueueJobState.Sending || job.State == QueueJobState.Preparing))
                 {
                     CancelJobToken(job.JobId);
-                    job.State = QueueItemState.Paused;
+                    job.State = QueueJobState.Paused;
                     job.StatusMessage = "En pausa";
                     job.UpdatedUtc = DateTime.UtcNow;
                     NotifyUpdated(job);
                 }
-                else if (!paused && job.State == QueueItemState.Paused)
+                else if (!paused && job.State == QueueJobState.Paused)
                 {
-                    job.State = QueueItemState.Queued;
+                    job.State = QueueJobState.Queued;
                     job.StatusMessage = "En cola";
                     job.UpdatedUtc = DateTime.UtcNow;
                     NotifyUpdated(job);
                 }
             }
 
+            NotifyQueueChangedSafe();
             if (!paused)
+            {
+                EnsureStarted();
                 ReleaseSignalSafe();
+            }
         }
 
         public void SetJobPaused(string jobId, bool paused)
@@ -301,23 +330,26 @@ namespace ONKOS.Core.Transfers
 
             if (paused)
             {
-                if (job.State == QueueItemState.Queued || job.State == QueueItemState.Sending || job.State == QueueItemState.Preparing)
+                if (job.State == QueueJobState.Queued || job.State == QueueJobState.Sending || job.State == QueueJobState.Preparing)
                 {
                     CancelJobToken(jobId);
-                    job.State = QueueItemState.Paused;
+                    job.State = QueueJobState.Paused;
                     job.StatusMessage = "En pausa";
                     job.UpdatedUtc = DateTime.UtcNow;
                     NotifyUpdated(job);
+                    NotifyQueueChangedSafe();
                 }
             }
             else
             {
-                if (job.State == QueueItemState.Paused)
+                if (job.State == QueueJobState.Paused)
                 {
-                    job.State = QueueItemState.Queued;
+                    job.State = QueueJobState.Queued;
                     job.StatusMessage = "En cola";
                     job.UpdatedUtc = DateTime.UtcNow;
                     NotifyUpdated(job);
+                    NotifyQueueChangedSafe();
+                    EnsureStarted();
                     ReleaseSignalSafe();
                 }
             }
@@ -332,10 +364,11 @@ namespace ONKOS.Core.Transfers
                 return;
 
             CancelJobToken(jobId);
-            job.State = QueueItemState.Cancelled;
+            job.State = QueueJobState.Cancelled;
             job.StatusMessage = "Cancelado";
             job.UpdatedUtc = DateTime.UtcNow;
             NotifyUpdated(job);
+            NotifyQueueChangedSafe();
         }
 
         public void RetryJob(string jobId)
@@ -346,7 +379,7 @@ namespace ONKOS.Core.Transfers
             if (!_jobs.TryGetValue(jobId, out TransferQueueJob job))
                 return;
 
-            if (job.State == QueueItemState.Failed || job.State == QueueItemState.Cancelled || job.State == QueueItemState.Paused || job.State == QueueItemState.WaitingApproval)
+            if (job.State == QueueJobState.Failed || job.State == QueueJobState.Cancelled || job.State == QueueJobState.Paused || job.State == QueueJobState.WaitingApproval)
             {
                 job.Attempt = 0;
                 job.ProgressPercent = 0;
@@ -354,15 +387,17 @@ namespace ONKOS.Core.Transfers
                 job.EstimatedRemaining = null;
                 job.SuggestedAction = string.Empty;
                 job.ErrorMessage = string.Empty;
-                job.State = QueueItemState.Queued;
+                job.State = QueueJobState.Queued;
                 job.StatusMessage = "Reintentando envío";
                 job.UpdatedUtc = DateTime.UtcNow;
                 NotifyUpdated(job);
+                NotifyQueueChangedSafe();
+                EnsureStarted();
                 ReleaseSignalSafe();
             }
         }
 
-        public IReadOnlyList<TransferJob> Enqueue(
+        public List<TransferJob> Enqueue(
             IEnumerable<string> sourcePaths,
             IEnumerable<PeerInfo> targets,
             string senderName = null,
@@ -379,6 +414,8 @@ namespace ONKOS.Core.Transfers
             string senderName = null,
             string senderArea = null)
         {
+            EnsureStarted();
+
             string effectiveSenderName = !string.IsNullOrWhiteSpace(senderName) ? senderName : _senderName;
             string effectiveSenderArea = !string.IsNullOrWhiteSpace(senderArea) ? senderArea : _senderArea;
 
@@ -440,7 +477,7 @@ namespace ONKOS.Core.Transfers
                         TargetName = peerName,
                         SenderName = effectiveSenderName,
                         SenderArea = effectiveSenderArea,
-                        State = _globalPaused ? QueueItemState.Paused : QueueItemState.Queued,
+                        State = _globalPaused ? QueueJobState.Paused : QueueJobState.Queued,
                         ProgressPercent = 0,
                         Attempt = 0,
                         StatusMessage = _globalPaused ? "En pausa" : "En cola",
@@ -458,6 +495,7 @@ namespace ONKOS.Core.Transfers
                 }
             }
 
+            NotifyQueueChangedSafe();
             ReleaseSignalSafe();
             return createdJobs;
         }
@@ -539,7 +577,7 @@ namespace ONKOS.Core.Transfers
                     }
 
                     TransferQueueJob nextJob = _jobs.Values
-                        .Where(j => j.State == QueueItemState.Queued)
+                        .Where(j => j.State == QueueJobState.Queued)
                         .OrderBy(j => j.CreatedUtc)
                         .FirstOrDefault();
 
@@ -547,6 +585,16 @@ namespace ONKOS.Core.Transfers
                         break;
 
                     await ProcessSingleJobAsync(nextJob, token).ConfigureAwait(false);
+                }
+
+                if (!_jobs.Values.Any(j => j.State == QueueJobState.Queued || j.State == QueueJobState.Sending || j.State == QueueJobState.Preparing))
+                {
+                    try
+                    {
+                        var snapshot = GetAllJobs();
+                        BatchCompleted?.Invoke(snapshot);
+                    }
+                    catch { }
                 }
             }
         }
@@ -562,11 +610,11 @@ namespace ONKOS.Core.Transfers
                 {
                     jobCts.Token.ThrowIfCancellationRequested();
 
-                    if (job.State == QueueItemState.Paused || job.State == QueueItemState.Cancelled)
+                    if (job.State == QueueJobState.Paused || job.State == QueueJobState.Cancelled)
                         return;
 
                     job.Attempt = attempt;
-                    job.State = QueueItemState.Sending;
+                    job.State = QueueJobState.Sending;
                     job.SuggestedAction = string.Empty;
                     job.StatusMessage = attempt == 1 ? "Enviando..." : $"Reintentando ({attempt}/{_maxRetries})...";
                     job.UpdatedUtc = DateTime.UtcNow;
@@ -577,7 +625,7 @@ namespace ONKOS.Core.Transfers
                         await SendPackageAsync(job, jobCts.Token).ConfigureAwait(false);
 
                         long total = job.TotalBytes > 0L ? job.TotalBytes : job.SizeBytes;
-                        job.State = QueueItemState.Completed;
+                        job.State = QueueJobState.Completed;
                         job.SentBytes = total;
                         job.ProgressPercent = 100;
                         job.EstimatedRemaining = TimeSpan.Zero;
@@ -586,16 +634,17 @@ namespace ONKOS.Core.Transfers
                         job.ErrorMessage = string.Empty;
                         job.UpdatedUtc = DateTime.UtcNow;
                         NotifyUpdated(job);
+                        NotifyQueueChangedSafe();
                         CleanupUnusedTempIfNoOtherActiveJobs(job.PreparedPackagePath, job.JobId);
                         return;
                     }
-                    catch (OperationCanceledException) when (job.State == QueueItemState.Paused || job.State == QueueItemState.Cancelled)
+                    catch (OperationCanceledException) when (job.State == QueueJobState.Paused || job.State == QueueJobState.Cancelled)
                     {
                         return;
                     }
                     catch (UnauthorizedAccessException ex)
                     {
-                        job.State = QueueItemState.WaitingApproval;
+                        job.State = QueueJobState.WaitingApproval;
                         job.EstimatedRemaining = null;
                         job.SuggestedAction = "Solicita o aprueba el equipo en Sistemas y reintenta.";
                         job.StatusMessage = string.IsNullOrWhiteSpace(ex.Message)
@@ -604,6 +653,7 @@ namespace ONKOS.Core.Transfers
                         job.ErrorMessage = job.StatusMessage;
                         job.UpdatedUtc = DateTime.UtcNow;
                         NotifyUpdated(job);
+                        NotifyQueueChangedSafe();
                         FileLogger.Instance.Warn("TransferQueue", $"Envío detenido por autorización para '{job.DisplayName}' -> {job.TargetIp}: {job.StatusMessage}");
                         return;
                     }
@@ -614,13 +664,14 @@ namespace ONKOS.Core.Transfers
                         if (attempt >= _maxRetries)
                         {
                             string friendly = FormatFriendlyError(ex);
-                            job.State = QueueItemState.Failed;
+                            job.State = QueueJobState.Failed;
                             job.EstimatedRemaining = null;
                             job.SuggestedAction = "Verifica que el equipo destino esté encendido y conectado, luego reintenta.";
                             job.StatusMessage = friendly;
                             job.ErrorMessage = friendly;
                             job.UpdatedUtc = DateTime.UtcNow;
                             NotifyUpdated(job);
+                            NotifyQueueChangedSafe();
                             CleanupUnusedTempIfNoOtherActiveJobs(job.PreparedPackagePath, job.JobId);
                             return;
                         }
@@ -817,7 +868,7 @@ namespace ONKOS.Core.Transfers
             bool stillNeeded = _jobs.Values.Any(j =>
                 !string.Equals(j.JobId, completedJobId, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(j.PreparedPackagePath, packagePath, StringComparison.OrdinalIgnoreCase) &&
-                (j.State == QueueItemState.Queued || j.State == QueueItemState.Sending || j.State == QueueItemState.Paused));
+                (j.State == QueueJobState.Queued || j.State == QueueJobState.Sending || j.State == QueueJobState.Paused));
 
             if (!stillNeeded)
             {
@@ -953,16 +1004,22 @@ namespace ONKOS.Core.Transfers
             catch { }
         }
 
+        private void NotifyQueueChangedSafe()
+        {
+            try { QueueChanged?.Invoke(); }
+            catch { }
+        }
+
         public void Dispose()
         {
             if (_disposed)
                 return;
 
             _disposed = true;
-            _lifecycleCts.Cancel();
+            _lifecycleCts?.Cancel();
             ReleaseSignalSafe();
 
-            try { _workerTask.Wait(2000); }
+            try { _workerTask?.Wait(2000); }
             catch { }
 
             foreach (var kv in _jobTokens)
@@ -971,7 +1028,7 @@ namespace ONKOS.Core.Transfers
                 catch { }
             }
             _jobTokens.Clear();
-            _lifecycleCts.Dispose();
+            _lifecycleCts?.Dispose();
             _workerSignal.Dispose();
         }
     }
