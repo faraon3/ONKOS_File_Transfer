@@ -30,6 +30,16 @@ namespace ONKOS.UI
             }
         }
 
+        private sealed class QueueCardTag
+        {
+            public TransferJob Job { get; set; }
+            public string Key { get; set; }
+            public Button BtnPause { get; set; }
+            public Button BtnCancel { get; set; }
+            public Button BtnRetry { get; set; }
+            public LinkLabel LnkTech { get; set; }
+        }
+
         private readonly LanDiscoveryService _discovery = new LanDiscoveryService();
         private readonly TransferQueueManager _queue = new TransferQueueManager();
         private readonly CancellationTokenSource _uiCts = new CancellationTokenSource();
@@ -49,6 +59,7 @@ namespace ONKOS.UI
         private bool _isDragHovering;
         private int _hoveredFileIndex = -1;
         private string _hoveredQueueKey = string.Empty;
+        private string _lastQueueSignature = string.Empty;
 
         private List<PeerInfo> _cachedPeers = new List<PeerInfo>();
         private readonly List<string> _selectedPaths = new List<string>();
@@ -275,7 +286,6 @@ namespace ONKOS.UI
                 Padding = new Padding(0, 6, 0, 0)
             };
 
-            // Buscador siempre visible por nombre de persona, área o IPv4
             var pnlSearchWrap = new Panel
             {
                 Dock = DockStyle.Top,
@@ -429,7 +439,7 @@ namespace ONKOS.UI
                 Dock = DockStyle.Fill,
                 BackColor = _palette.WindowBg
             };
-            _scrollQueue.Resize += (s, e) => RebuildQueueCards();
+            _scrollQueue.Resize += (s, e) => SyncQueueCards(forceRebuild: true);
 
             _pnlSendingState.Controls.Add(_scrollQueue);
             _pnlSendingState.Controls.Add(pnlSendingHeader);
@@ -518,7 +528,7 @@ namespace ONKOS.UI
             _fadeTimer = new System.Windows.Forms.Timer { Interval = 18 };
             _fadeTimer.Tick += OnFadeTick;
 
-            _liveSyncTimer = new System.Windows.Forms.Timer { Interval = 1200 };
+            _liveSyncTimer = new System.Windows.Forms.Timer { Interval = 900 };
             _liveSyncTimer.Tick += OnLiveSyncTimerTick;
 
             _discovery.PeersUpdated += OnDiscoveryPeersUpdated;
@@ -848,7 +858,7 @@ namespace ONKOS.UI
             _lblServiceStatus.Text = IsServiceRunning() ? "Servicio activo" : "Servicio en pausa";
 
             if (_isSendingMode)
-                RebuildQueueCards();
+                SyncQueueCards(forceRebuild: false);
         }
 
         private void RefreshActivityBadge(bool showToastForNew)
@@ -952,7 +962,7 @@ namespace ONKOS.UI
         private void OnQueueChangedUi()
         {
             if (_isSendingMode)
-                RebuildQueueCards();
+                SyncQueueCards(forceRebuild: false);
             UpdateSendPillAppearance();
         }
 
@@ -973,7 +983,7 @@ namespace ONKOS.UI
 
             if (InvokeRequired)
             {
-                try { BeginInvoke(new Action(() => { RebuildQueueCards(); UpdateSendPillAppearance(); RefreshActivityBadge(showToastForNew: true); })); }
+                try { BeginInvoke(new Action(() => { SyncQueueCards(forceRebuild: true); UpdateSendPillAppearance(); RefreshActivityBadge(showToastForNew: true); })); }
                 catch (ObjectDisposedException) { }
             }
         }
@@ -985,7 +995,7 @@ namespace ONKOS.UI
                 _pnlEmptyState.Visible = false;
                 _pnlComposeState.Visible = false;
                 _pnlSendingState.Visible = true;
-                RebuildQueueCards();
+                SyncQueueCards(forceRebuild: true);
             }
             else if (_selectedPaths.Count == 0)
             {
@@ -1150,10 +1160,20 @@ namespace ONKOS.UI
             DisposeAndClearControls(_pnlAreaChips);
 
             var areas = new List<string> { "Todos" };
-            foreach (string g in AddressBookStore.GetGroupsAndAreas(_cachedPeers))
+            foreach (PeerInfo peer in _cachedPeers)
             {
-                if (!areas.Any(a => string.Equals(a, g, StringComparison.OrdinalIgnoreCase)))
-                    areas.Add(g);
+                if (peer == null || string.IsNullOrWhiteSpace(peer.Area))
+                    continue;
+
+                string areaName = peer.Area.Trim();
+                if (!areas.Any(a => string.Equals(a, areaName, StringComparison.OrdinalIgnoreCase)))
+                    areas.Add(areaName);
+            }
+
+            if (!string.Equals(_activeAreaFilter, "Todos", StringComparison.OrdinalIgnoreCase) &&
+                !areas.Any(a => string.Equals(a, _activeAreaFilter, StringComparison.OrdinalIgnoreCase)))
+            {
+                _activeAreaFilter = "Todos";
             }
 
             foreach (string area in areas)
@@ -1374,19 +1394,35 @@ namespace ONKOS.UI
             _scrollPeers.SyncLayout();
         }
 
-        private void RebuildQueueCards()
+        private void SyncQueueCards(bool forceRebuild)
         {
-            Panel content = _scrollQueue.ContentPanel;
-            content.SuspendLayout();
-            DisposeAndClearControls(content);
-
             List<TransferJob> jobs = _queue.GetSnapshot();
             int completedCount = jobs.Count(j => j.State == QueueJobState.Completed);
             _lblSendingProgressTitle.Text = $"{completedCount} de {jobs.Count} completado";
 
+            string sig = string.Join(";", jobs.Select(j => $"{BuildJobKey(j)}:{j.State}:{_expandedQueueErrors.ContainsKey(BuildJobKey(j))}"));
+            Panel content = _scrollQueue.ContentPanel;
+
+            if (!forceRebuild && string.Equals(sig, _lastQueueSignature, StringComparison.Ordinal) && content.Controls.Count == jobs.Count)
+            {
+                for (int i = 0; i < content.Controls.Count && i < jobs.Count; i++)
+                {
+                    if (content.Controls[i].Tag is QueueCardTag tag)
+                    {
+                        tag.Job = jobs[i];
+                        content.Controls[i].Invalidate();
+                    }
+                }
+                return;
+            }
+
+            _lastQueueSignature = sig;
+            content.SuspendLayout();
+            DisposeAndClearControls(content);
+
             int cardWidth = Math.Max(220, _scrollQueue.ClientSize.Width - 14);
             int yPos = 2;
-            int gap = 8;
+            int gap = 10;
 
             foreach (TransferJob job in jobs)
             {
@@ -1397,28 +1433,31 @@ namespace ONKOS.UI
                 bool isRunning = job.State == QueueJobState.Running;
                 bool showTechDetail = _expandedQueueErrors.ContainsKey(jobKey);
 
-                int cardHeight = isFailed ? (showTechDetail ? 106 : 78) : (isRunning ? 74 : 58);
+                int cardHeight = isFailed ? (showTechDetail ? 114 : 84) : (isRunning ? 76 : 58);
 
                 var card = new DoubleBufferedPanel
                 {
                     Width = cardWidth,
                     Height = cardHeight,
                     Location = new Point(2, yPos),
-                    BackColor = isFailed ? Color.FromArgb(24, _palette.StatusError) : _palette.SurfaceBg
+                    BackColor = isFailed ? Color.FromArgb(20, _palette.StatusError) : _palette.SurfaceBg
                 };
 
-                string capturedKey = jobKey;
-                Button btnPause = null;
-                Button btnCancel = null;
+                var tag = new QueueCardTag
+                {
+                    Job = job,
+                    Key = jobKey
+                };
+                card.Tag = tag;
 
                 if (isRunning || isPaused)
                 {
-                    btnPause = new Button
+                    var btnPause = new Button
                     {
                         Text = isPaused ? "▶" : "||",
                         Size = new Size(28, 24),
                         Location = new Point(card.Width - 72, 12),
-                        Visible = string.Equals(_hoveredQueueKey, capturedKey, StringComparison.Ordinal)
+                        Visible = string.Equals(_hoveredQueueKey, jobKey, StringComparison.Ordinal)
                     };
                     ThemeManager.ConfigureSmoothButton(btnPause, _palette, ButtonVariant.Secondary, 8);
                     btnPause.Click += (s, e) =>
@@ -1427,23 +1466,25 @@ namespace ONKOS.UI
                         else _queue.PauseAll();
                     };
 
-                    btnCancel = new Button
+                    var btnCancel = new Button
                     {
                         Text = "×",
                         Size = new Size(28, 24),
                         Location = new Point(card.Width - 40, 12),
-                        Visible = string.Equals(_hoveredQueueKey, capturedKey, StringComparison.Ordinal)
+                        Visible = string.Equals(_hoveredQueueKey, jobKey, StringComparison.Ordinal)
                     };
                     ThemeManager.ConfigureSmoothButton(btnCancel, _palette, ButtonVariant.Secondary, 8);
                     btnCancel.Click += (s, e) => _queue.CancelAllActive();
 
+                    tag.BtnPause = btnPause;
+                    tag.BtnCancel = btnCancel;
                     card.Controls.AddRange(new Control[] { btnPause, btnCancel });
 
                     Action<bool> setRowHover = hovered =>
                     {
-                        _hoveredQueueKey = hovered ? capturedKey : string.Empty;
-                        if (btnPause != null) btnPause.Visible = hovered;
-                        if (btnCancel != null) btnCancel.Visible = hovered;
+                        _hoveredQueueKey = hovered ? jobKey : string.Empty;
+                        btnPause.Visible = hovered;
+                        btnCancel.Visible = hovered;
                     };
 
                     card.MouseEnter += (s, e) => setRowHover(true);
@@ -1456,43 +1497,86 @@ namespace ONKOS.UI
                     };
                 }
 
+                if (isFailed)
+                {
+                    var btnRetry = new Button
+                    {
+                        Text = "Reintentar",
+                        Size = new Size(84, 24),
+                        Location = new Point(card.Width - 96, 12)
+                    };
+                    ThemeManager.ConfigureSmoothButton(btnRetry, _palette, ButtonVariant.Secondary, 8);
+                    btnRetry.Click += (s, e) => _queue.RetryFailedJobs();
+
+                    var lnkTech = new LinkLabel
+                    {
+                        Text = showTechDetail ? "ocultar detalle" : "ver detalle técnico",
+                        Font = ThemeManager.SecondaryFont,
+                        LinkColor = _palette.TextSecondary,
+                        LinkBehavior = LinkBehavior.HoverUnderline,
+                        Location = new Point(card.Width - 126, 56),
+                        AutoSize = true
+                    };
+                    lnkTech.Click += (s, e) =>
+                    {
+                        if (_expandedQueueErrors.ContainsKey(jobKey))
+                            _expandedQueueErrors.Remove(jobKey);
+                        else
+                            _expandedQueueErrors[jobKey] = job.ErrorMessage ?? string.Empty;
+                        SyncQueueCards(forceRebuild: true);
+                    };
+
+                    tag.BtnRetry = btnRetry;
+                    tag.LnkTech = lnkTech;
+                    card.Controls.AddRange(new Control[] { btnRetry, lnkTech });
+                }
+
                 card.Paint += (s, e) =>
                 {
+                    var curTag = card.Tag as QueueCardTag;
+                    TransferJob curJob = curTag != null && curTag.Job != null ? curTag.Job : job;
+                    bool curFailed = curJob.State == QueueJobState.Failed;
+                    bool curPaused = curJob.State == QueueJobState.Paused;
+                    bool curDone = curJob.State == QueueJobState.Completed;
+                    bool curRunning = curJob.State == QueueJobState.Running;
+                    bool curTech = curTag != null && _expandedQueueErrors.ContainsKey(curTag.Key);
+
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                     var r = new RectangleF(0.5F, 0.5F, card.Width - 1F, card.Height - 1F);
                     using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
                     using (var bg = new SolidBrush(card.BackColor))
-                    using (var border = new Pen(isFailed ? _palette.StatusError : _palette.BorderSoft, 1F))
+                    using (var border = new Pen(curFailed ? _palette.StatusError : _palette.BorderSoft, 1F))
                     {
                         e.Graphics.FillPath(bg, gp);
                         e.Graphics.DrawPath(border, gp);
                     }
 
-                    LineIconKind stIcon = isDone
+                    LineIconKind stIcon = curDone
                         ? LineIconKind.CheckCircle
-                        : (isPaused ? LineIconKind.PauseIcon : (isFailed ? LineIconKind.ErrorCircle : LineIcons.DetectFileKind(job.ItemName)));
-                    Color stColor = isDone
+                        : (curPaused ? LineIconKind.PauseIcon : (curFailed ? LineIconKind.ErrorCircle : LineIcons.DetectFileKind(curJob.ItemName)));
+                    Color stColor = curDone
                         ? _palette.StatusSuccess
-                        : (isPaused ? _palette.StatusWarning : (isFailed ? _palette.StatusError : _palette.AccentStart));
+                        : (curPaused ? _palette.StatusWarning : (curFailed ? _palette.StatusError : _palette.AccentStart));
                     LineIcons.DrawIcon(e.Graphics, stIcon, new Rectangle(12, 14, 22, 22), stColor, 1.7F);
 
+                    int titleRightMargin = curFailed ? 112 : 96;
                     TextRenderer.DrawText(
                         e.Graphics,
-                        job.ItemName ?? string.Empty,
+                        curJob.ItemName ?? string.Empty,
                         ThemeManager.BodyFont,
-                        new Rectangle(42, 8, card.Width - 140, 20),
+                        new Rectangle(42, 8, Math.Max(60, card.Width - 42 - titleRightMargin), 20),
                         _palette.TextPrimary,
                         TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
                     TextRenderer.DrawText(
                         e.Graphics,
-                        job.TargetLabel ?? string.Empty,
+                        curJob.TargetLabel ?? string.Empty,
                         ThemeManager.SecondaryFont,
-                        new Rectangle(42, 27, card.Width - 140, 18),
+                        new Rectangle(42, 27, Math.Max(60, card.Width - 42 - titleRightMargin), 18),
                         _palette.TextSecondary,
                         TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
-                    if (isDone)
+                    if (curDone)
                     {
                         TextRenderer.DrawText(
                             e.Graphics,
@@ -1502,7 +1586,7 @@ namespace ONKOS.UI
                             _palette.StatusSuccess,
                             TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
                     }
-                    else if (job.State == QueueJobState.Queued)
+                    else if (curJob.State == QueueJobState.Queued)
                     {
                         TextRenderer.DrawText(
                             e.Graphics,
@@ -1512,9 +1596,9 @@ namespace ONKOS.UI
                             _palette.TextSecondary,
                             TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
                     }
-                    else if (isRunning || isPaused)
+                    else if (curRunning || curPaused)
                     {
-                        double pct = job.TotalBytes > 0 ? Math.Min(100.0, (job.SentBytes * 100.0) / job.TotalBytes) : 0.0;
+                        double pct = curJob.TotalBytes > 0 ? Math.Min(100.0, (curJob.SentBytes * 100.0) / curJob.TotalBytes) : 0.0;
                         int barY = 52;
                         int barW = card.Width - 24;
                         var track = new RectangleF(12, barY, barW, 4F);
@@ -1535,11 +1619,11 @@ namespace ONKOS.UI
                             }
                         }
 
-                        string speed = job.BytesPerSecond > 0 ? FormatBytes((long)job.BytesPerSecond) + "/s" : string.Empty;
+                        string speed = curJob.BytesPerSecond > 0 ? FormatBytes((long)curJob.BytesPerSecond) + "/s" : string.Empty;
                         string leftText = $"{(int)Math.Round(pct)}%{(string.IsNullOrEmpty(speed) ? string.Empty : " · " + speed)}";
-                        string etaText = job.EstimatedRemaining.HasValue && isRunning
-                            ? $"faltan {Math.Max(1, (int)job.EstimatedRemaining.Value.TotalSeconds)} s"
-                            : (isPaused ? "En pausa" : string.Empty);
+                        string etaText = curJob.EstimatedRemaining.HasValue && curRunning
+                            ? $"faltan {Math.Max(1, (int)curJob.EstimatedRemaining.Value.TotalSeconds)} s"
+                            : (curPaused ? "En pausa" : string.Empty);
 
                         TextRenderer.DrawText(
                             e.Graphics,
@@ -1557,66 +1641,35 @@ namespace ONKOS.UI
                             _palette.TextSecondary,
                             TextFormatFlags.Right);
                     }
-                    else if (isFailed)
+                    else if (curFailed)
                     {
-                        string friendly = string.IsNullOrWhiteSpace(job.ErrorMessage)
+                        string friendly = string.IsNullOrWhiteSpace(curJob.ErrorMessage)
                             ? "No se pudo completar el envío."
-                            : job.ErrorMessage;
-                        if (!string.IsNullOrWhiteSpace(job.SuggestedAction))
-                            friendly += " " + job.SuggestedAction;
+                            : curJob.ErrorMessage;
+                        if (!string.IsNullOrWhiteSpace(curJob.SuggestedAction))
+                            friendly += " " + curJob.SuggestedAction;
 
+                        int msgWidth = Math.Max(80, card.Width - 146);
                         TextRenderer.DrawText(
                             e.Graphics,
                             friendly,
                             ThemeManager.SecondaryFont,
-                            new Rectangle(12, 50, card.Width - 110, 22),
+                            new Rectangle(14, 54, msgWidth, 22),
                             _palette.StatusError,
                             TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
-                        if (showTechDetail)
+                        if (curTech)
                         {
                             TextRenderer.DrawText(
                                 e.Graphics,
-                                $"Detalle: {job.ErrorMessage}",
+                                $"Detalle: {curJob.ErrorMessage}",
                                 ThemeManager.SecondaryFont,
-                                new Rectangle(12, 76, card.Width - 24, 24),
+                                new Rectangle(14, 82, card.Width - 28, 24),
                                 _palette.TextSecondary,
                                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
                         }
                     }
                 };
-
-                if (isFailed)
-                {
-                    var btnRetry = new Button
-                    {
-                        Text = "Reintentar",
-                        Size = new Size(80, 24),
-                        Location = new Point(card.Width - 92, 12)
-                    };
-                    ThemeManager.ConfigureSmoothButton(btnRetry, _palette, ButtonVariant.Secondary, 8);
-                    btnRetry.Click += (s, e) => _queue.RetryFailedJobs();
-                    card.Controls.Add(btnRetry);
-
-                    var lnkTech = new LinkLabel
-                    {
-                        Text = showTechDetail ? "ocultar detalle" : "ver detalle técnico",
-                        Font = ThemeManager.SecondaryFont,
-                        LinkColor = _palette.TextSecondary,
-                        LinkBehavior = LinkBehavior.HoverUnderline,
-                        Location = new Point(card.Width - 122, 51),
-                        AutoSize = true
-                    };
-                    lnkTech.Click += (s, e) =>
-                    {
-                        if (_expandedQueueErrors.ContainsKey(capturedKey))
-                            _expandedQueueErrors.Remove(capturedKey);
-                        else
-                            _expandedQueueErrors[capturedKey] = job.ErrorMessage ?? string.Empty;
-                        RebuildQueueCards();
-                    };
-                    card.Controls.Add(lnkTech);
-                }
 
                 content.Controls.Add(card);
                 yPos += cardHeight + gap;
@@ -1783,6 +1836,7 @@ namespace ONKOS.UI
             _selectedPeerKeys.Clear();
             _cachedSelectionBytes = 0L;
             _isSendingMode = true;
+            _lastQueueSignature = string.Empty;
             _lblSendSummary.Text = $"{fileCount} {(fileCount == 1 ? "archivo" : "archivos")} → {peerCount} {(peerCount == 1 ? "equipo" : "equipos")}";
 
             SyncVisualState();
