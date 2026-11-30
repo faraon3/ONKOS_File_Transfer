@@ -17,6 +17,13 @@ namespace ONKOS.Core.Security
         Rejected = 2
     }
 
+    public enum PeerTrustState
+    {
+        Pending = 0,
+        Approved = 1,
+        Rejected = 2
+    }
+
     public sealed class AuthorizedPeerRecord
     {
         public string FingerprintSha256 { get; set; }
@@ -104,6 +111,51 @@ namespace ONKOS.Core.Security
                 AuthorizedPeerRecord found = LoadAllUnlocked()
                     .FirstOrDefault(r => string.Equals(r.FingerprintSha256, norm, StringComparison.OrdinalIgnoreCase));
                 return found != null && found.Status == PeerTrustStatus.Approved;
+            }
+        }
+
+        public static PeerTrustState GetTrustState(string fingerprint)
+        {
+            string norm = NormalizeFingerprint(fingerprint);
+            if (string.IsNullOrEmpty(norm))
+                return PeerTrustState.Rejected;
+
+            lock (SyncRoot)
+            {
+                AuthorizedPeerRecord found = LoadAllUnlocked()
+                    .FirstOrDefault(r => string.Equals(r.FingerprintSha256, norm, StringComparison.OrdinalIgnoreCase));
+
+                if (found == null)
+                    return PeerTrustState.Pending;
+
+                switch (found.Status)
+                {
+                    case PeerTrustStatus.Approved:
+                        return PeerTrustState.Approved;
+                    case PeerTrustStatus.Rejected:
+                        return PeerTrustState.Rejected;
+                    default:
+                        return PeerTrustState.Pending;
+                }
+            }
+        }
+
+        public static PeerTrustState RegisterOrTouchPending(
+            string fingerprint,
+            string displayName,
+            string area,
+            string ipAddress,
+            string machineName)
+        {
+            PeerTrustStatus st = RecordOrGetIncomingStatus(fingerprint, displayName, area, ipAddress, machineName);
+            switch (st)
+            {
+                case PeerTrustStatus.Approved:
+                    return PeerTrustState.Approved;
+                case PeerTrustStatus.Rejected:
+                    return PeerTrustState.Rejected;
+                default:
+                    return PeerTrustState.Pending;
             }
         }
 
