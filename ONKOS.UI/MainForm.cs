@@ -1438,6 +1438,7 @@ namespace ONKOS.UI
             int cardWidth = Math.Max(220, _scrollQueue.ClientSize.Width - 14);
             int yPos = 2;
             int gap = 10;
+            bool isDarkTheme = _palette.WindowBg.GetBrightness() < 0.35F;
 
             foreach (TransferJob job in jobs)
             {
@@ -1451,7 +1452,7 @@ namespace ONKOS.UI
                 int cardHeight = isFailed ? (showTechDetail ? 116 : 86) : (isRunning ? 76 : 58);
 
                 Color cardBg = isFailed
-                    ? (_palette.IsDark ? Color.FromArgb(46, 24, 28) : Color.FromArgb(255, 244, 245))
+                    ? (isDarkTheme ? Color.FromArgb(46, 24, 28) : Color.FromArgb(255, 244, 245))
                     : _palette.SurfaceBg;
 
                 var card = new DoubleBufferedPanel
