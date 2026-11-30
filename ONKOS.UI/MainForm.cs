@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -33,12 +34,14 @@ namespace ONKOS.UI
         private ThemePalette _palette;
         private long _cachedSelectionBytes;
         private int _lastSeenUnseenCount = -1;
+        private string _lastShownNotificationId;
         private string _activeAreaFilter = "Todos";
         private bool _isSendingMode;
         private bool _isDragHovering;
         private int _hoveredFileIndex = -1;
         private string _hoveredQueueKey = string.Empty;
 
+        private List<PeerInfo> _cachedPeers = new List<PeerInfo>();
         private readonly List<string> _selectedPaths = new List<string>();
         private readonly HashSet<string> _selectedPeerKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _expandedQueueErrors = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -90,7 +93,7 @@ namespace ONKOS.UI
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96F, 96F);
             Size = new Size(460, 760);
-            MinimumSize = new Size(400, 620);
+            MinimumSize = new Size(410, 620);
             StartPosition = FormStartPosition.CenterScreen;
             KeyPreview = true;
             AllowDrop = true;
@@ -114,7 +117,7 @@ namespace ONKOS.UI
                 FileLogger.Instance.Warn("UI.MainForm", $"No se pudo cargar icono ({ex.Message}).");
             }
 
-            // Cabecera mínima
+            // Cabecera
             _pnlHeader = new Panel
             {
                 Dock = DockStyle.Top,
@@ -143,6 +146,7 @@ namespace ONKOS.UI
             };
 
             _avatarMenu = new ContextMenuStrip();
+            _avatarMenu.Items.Add("Abrir recibidos", null, (s, e) => OpenInboxFolder());
             _avatarMenu.Items.Add("Mi perfil", null, (s, e) => OpenProfileWizard());
             _avatarMenu.Items.Add("Configuración", null, (s, e) => OpenSettings());
             _avatarMenu.Items.Add("Ayuda", null, (s, e) => ShowHelpDialog());
@@ -265,10 +269,11 @@ namespace ONKOS.UI
                 Dock = DockStyle.Top,
                 Height = 34,
                 WrapContents = false,
-                AutoScroll = false,
+                AutoScroll = true,
                 Padding = new Padding(0, 2, 0, 2),
                 BackColor = _palette.WindowBg
             };
+            _pnlAreaChips.Resize += (s, e) => RebuildAreaChips();
 
             _txtPeerSearch = new TextBox
             {
@@ -404,8 +409,8 @@ namespace ONKOS.UI
             _btnNewReceivedChip = new Button
             {
                 Text = string.Empty,
-                Size = new Size(92, 30),
-                Location = new Point(136, 16),
+                Size = new Size(88, 30),
+                Location = new Point(140, 17),
                 Visible = false
             };
             ThemeManager.ConfigureSmoothButton(_btnNewReceivedChip, _palette, ButtonVariant.Secondary, 15);
@@ -414,8 +419,8 @@ namespace ONKOS.UI
             _btnSendPill = new Button
             {
                 Text = UiResources.SendBaseText,
-                Size = new Size(192, 40),
-                Location = new Point(Math.Max(140, ClientSize.Width - 210), 12),
+                Size = new Size(188, 40),
+                Location = new Point(Math.Max(234, ClientSize.Width - 206), 12),
                 Enabled = false
             };
             ThemeManager.ConfigureSmoothButton(_btnSendPill, _palette, ButtonVariant.Primary, 20);
@@ -433,6 +438,7 @@ namespace ONKOS.UI
             // Bandeja del sistema
             _trayMenu = new ContextMenuStrip();
             _trayMenu.Items.Add("Abrir " + UiResources.AppTitle, null, (s, e) => BringToFrontFromSecondInstance());
+            _trayMenu.Items.Add("Abrir recibidos", null, (s, e) => OpenInboxFolder());
             _trayMenu.Items.Add("Actividad", null, (s, e) => OpenActivityWindow("Recibidos"));
             _trayMenu.Items.Add("Configuración", null, (s, e) => OpenSettings());
 
@@ -481,44 +487,61 @@ namespace ONKOS.UI
                 _pnlAvatarBtn.Location = new Point(Math.Max(120, w - 52), 17);
             if (_pnlBellBtn != null)
                 _pnlBellBtn.Location = new Point(Math.Max(80, w - 92), 17);
+
+            int leftReserve = (_btnNewReceivedChip != null && _btnNewReceivedChip.Visible) ? 234 : 142;
             if (_btnSendPill != null)
             {
-                int pillW = Math.Max(110, Math.Min(215, w - 165));
+                int avail = Math.Max(96, w - leftReserve - 18);
+                int pillW = Math.Min(195, avail);
                 _btnSendPill.Size = new Size(pillW, 40);
-                _btnSendPill.Location = new Point(Math.Max(140, w - pillW - 18), 12);
+                _btnSendPill.Location = new Point(w - pillW - 18, 12);
             }
         }
 
-        private List<PeerInfo> GetCombinedPeers()
+        private List<PeerInfo> LoadDeduplicatedPeers()
         {
             var result = new List<PeerInfo>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var discoveredIps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var discoveredNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (PeerInfo p in _discovery.GetPeers())
             {
                 if (p == null) continue;
-                string k = PeerContactsStore.BuildContactKey(p);
-                if (seen.Add(k))
-                    result.Add(p);
+                result.Add(p);
+                if (!string.IsNullOrWhiteSpace(p.IPv4))
+                    discoveredIps.Add(p.IPv4.Trim());
+                if (!string.IsNullOrWhiteSpace(p.FullName))
+                    discoveredNames.Add(p.FullName.Trim());
             }
 
             foreach (AddressBookEntry entry in AddressBookStore.LoadAll())
             {
                 if (entry == null || string.IsNullOrWhiteSpace(entry.IPv4)) continue;
-                var p = new PeerInfo
+                string ip = entry.IPv4.Trim();
+                string name = string.IsNullOrWhiteSpace(entry.FullName) ? ("Equipo " + ip) : entry.FullName.Trim();
+
+                if (discoveredIps.Contains(ip) || discoveredNames.Contains(name))
+                    continue;
+
+                result.Add(new PeerInfo
                 {
-                    FullName = string.IsNullOrWhiteSpace(entry.FullName) ? ("Equipo " + entry.IPv4) : entry.FullName,
+                    FullName = name,
                     Area = string.IsNullOrWhiteSpace(entry.Area) ? (entry.GroupName ?? string.Empty) : entry.Area,
-                    IPv4 = entry.IPv4.Trim(),
-                    MachineName = entry.IPv4.Trim(),
-                    LastSeenUtc = DateTime.UtcNow
-                };
-                string k = PeerContactsStore.BuildContactKey(p);
-                if (seen.Add(k))
-                    result.Add(p);
+                    IPv4 = ip,
+                    MachineName = ip,
+                    FingerprintSha256 = string.Empty,
+                    LastSeenUtc = DateTime.MinValue
+                });
             }
 
             return result;
+        }
+
+        private static bool IsPeerOnline(PeerInfo peer)
+        {
+            if (peer == null || peer.LastSeenUtc == DateTime.MinValue)
+                return false;
+            return (DateTime.UtcNow - peer.LastSeenUtc).TotalSeconds <= 45;
         }
 
         private static string BuildJobKey(TransferJob job)
@@ -686,12 +709,29 @@ namespace ONKOS.UI
             MessageBox.Show(this, UiResources.HelpMessage, UiResources.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
+        private void OpenInboxFolder()
+        {
+            try
+            {
+                string folder = AppSettingsStore.GetInboxFolder();
+                if (!string.IsNullOrWhiteSpace(folder))
+                {
+                    Directory.CreateDirectory(folder);
+                    Process.Start("explorer.exe", folder);
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Instance.Warn("UI.MainForm", $"No se pudo abrir carpeta de recibidos ({ex.Message}).");
+            }
+        }
+
         private void OnMainFormLoad(object sender, EventArgs e)
         {
             _queue.EnsureStarted();
             _discovery.Start(_localProfile);
             RefreshPeersAndAreas();
-            RefreshActivityBadge();
+            RefreshActivityBadge(showToastForNew: false);
             _fadeTimer.Start();
             _liveSyncTimer.Start();
         }
@@ -726,7 +766,7 @@ namespace ONKOS.UI
             if (IsDisposed || Disposing)
                 return;
 
-            RefreshActivityBadge();
+            RefreshActivityBadge(showToastForNew: true);
             _pnlServiceDot.Invalidate();
             _lblServiceStatus.Text = IsServiceRunning() ? "Servicio activo" : "Servicio en pausa";
 
@@ -734,12 +774,27 @@ namespace ONKOS.UI
                 RebuildQueueCards();
         }
 
-        private void RefreshActivityBadge()
+        private void RefreshActivityBadge(bool showToastForNew)
         {
             int unseen = TransferHistoryStore.GetUnseenReceivedCount();
-            int unreadNotifs = NotificationCenterStore.GetAll(onlyUnread: true).Count;
-            _hasUnreadNotifications = unreadNotifs > 0;
+            List<NotificationRecord> unread = NotificationCenterStore.GetAll(onlyUnread: true);
+            _hasUnreadNotifications = unread.Count > 0;
             _pnlBellBtn.Invalidate();
+
+            if (showToastForNew && unread.Count > 0)
+            {
+                NotificationRecord latest = unread[0];
+                if (latest != null && !string.Equals(latest.Id, _lastShownNotificationId, StringComparison.Ordinal))
+                {
+                    _lastShownNotificationId = latest.Id;
+                    NotificationPreferences prefs = NotificationCenterStore.LoadPreferences();
+                    if (IsCategoryEnabled(prefs, latest.Category))
+                    {
+                        var toast = new VisualToastForm(latest, prefs.ToastDurationSeconds, () => OpenActivityWindow("Todo"));
+                        toast.Show();
+                    }
+                }
+            }
 
             if (unseen != _lastSeenUnseenCount)
             {
@@ -753,6 +808,20 @@ namespace ONKOS.UI
                 {
                     _btnNewReceivedChip.Visible = false;
                 }
+                LayoutChromeControls();
+            }
+        }
+
+        private static bool IsCategoryEnabled(NotificationPreferences prefs, NotificationCategory category)
+        {
+            if (prefs == null) return true;
+            switch (category)
+            {
+                case NotificationCategory.Sent: return prefs.EnableSent;
+                case NotificationCategory.Received: return prefs.EnableReceived;
+                case NotificationCategory.Error: return prefs.EnableErrors;
+                case NotificationCategory.AuthorizationRequest: return prefs.EnableAuthorization;
+                default: return true;
             }
         }
 
@@ -774,13 +843,20 @@ namespace ONKOS.UI
             if (IsDisposed || Disposing || record == null)
                 return;
 
+            if (InvokeRequired)
+            {
+                try { BeginInvoke(new Action<AuthorizedPeerRecord>(OnPendingAuthorizationReceived), record); }
+                catch (ObjectDisposedException) { }
+                return;
+            }
+
             NotificationCenterStore.PublishGrouped(
                 NotificationCategory.AuthorizationRequest,
                 "auth-" + record.FingerprintSha256,
                 "Solicitud de autorización",
                 record.DisplayName,
                 record.LastIp);
-            RefreshActivityBadge();
+            RefreshActivityBadge(showToastForNew: true);
         }
 
         private void OnQueueChanged()
@@ -820,7 +896,7 @@ namespace ONKOS.UI
 
             if (InvokeRequired)
             {
-                try { BeginInvoke(new Action(() => { RebuildQueueCards(); UpdateSendPillAppearance(); RefreshActivityBadge(); })); }
+                try { BeginInvoke(new Action(() => { RebuildQueueCards(); UpdateSendPillAppearance(); RefreshActivityBadge(showToastForNew: true); })); }
                 catch (ObjectDisposedException) { }
             }
         }
@@ -873,7 +949,7 @@ namespace ONKOS.UI
 
                 bool anyActive = jobs.Any(j => j.State == QueueJobState.Running || j.State == QueueJobState.Queued || j.State == QueueJobState.Paused);
                 _btnSendPill.Enabled = anyActive;
-                _btnSendPill.Text = anyActive ? $"Enviando...  {pct} %" : $"Listo  {pct} %";
+                _btnSendPill.Text = anyActive ? $"Enviando... {pct}%" : $"Listo {pct}%";
                 return;
             }
 
@@ -881,7 +957,7 @@ namespace ONKOS.UI
             int peers = _selectedPeerKeys.Count;
             _btnSendPill.Enabled = files > 0 && peers > 0;
             _btnSendPill.Text = (files > 0 && peers > 0)
-                ? $"{UiResources.SendBaseText}  {files} {(files == 1 ? "archivo" : "archivos")} → {peers} {(peers == 1 ? "equipo" : "equipos")}"
+                ? $"Enviar {files} → {peers}"
                 : UiResources.SendBaseText;
         }
 
@@ -984,22 +1060,16 @@ namespace ONKOS.UI
             _pnlAreaChips.Controls.Clear();
 
             var areas = new List<string> { "Todos" };
-            foreach (string g in AddressBookStore.GetGroupsAndAreas(GetCombinedPeers()))
+            foreach (string g in AddressBookStore.GetGroupsAndAreas(_cachedPeers))
             {
                 if (!areas.Any(a => string.Equals(a, g, StringComparison.OrdinalIgnoreCase)))
                     areas.Add(g);
             }
 
-            int availW = Math.Max(160, _pnlAreaChips.ClientSize.Width - 38);
-            int usedW = 0;
-
             foreach (string area in areas)
             {
                 bool active = string.Equals(_activeAreaFilter, area, StringComparison.OrdinalIgnoreCase);
-                int chipW = Math.Max(54, Math.Min(120, TextRenderer.MeasureText(area, ThemeManager.SecondaryFont).Width + 20));
-                if (usedW + chipW + 6 > availW && _pnlAreaChips.Controls.Count > 0)
-                    break;
-
+                int chipW = Math.Max(54, Math.Min(128, TextRenderer.MeasureText(area, ThemeManager.SecondaryFont).Width + 20));
                 var chip = new Button
                 {
                     Text = area,
@@ -1012,11 +1082,20 @@ namespace ONKOS.UI
                 chip.Click += (s, e) =>
                 {
                     _activeAreaFilter = captured;
+                    if (string.Equals(captured, "Todos", StringComparison.OrdinalIgnoreCase))
+                    {
+                        foreach (PeerInfo p in _cachedPeers)
+                        {
+                            string k = PeerContactsStore.BuildContactKey(p);
+                            if (!string.IsNullOrEmpty(k))
+                                _selectedPeerKeys.Add(k);
+                        }
+                    }
                     RebuildAreaChips();
                     RebuildPeerCards();
+                    UpdateSendPillAppearance();
                 };
                 _pnlAreaChips.Controls.Add(chip);
-                usedW += chipW + 6;
             }
 
             var plusChip = new Button
@@ -1034,8 +1113,8 @@ namespace ONKOS.UI
 
         private void RefreshPeersAndAreas()
         {
-            List<PeerInfo> allPeers = GetCombinedPeers();
-            _txtPeerSearch.Visible = allPeers.Count > 8;
+            _cachedPeers = LoadDeduplicatedPeers();
+            _txtPeerSearch.Visible = _cachedPeers.Count > 8;
             if (!_isSendingMode && _selectedPaths.Count > 0)
             {
                 RebuildAreaChips();
@@ -1049,7 +1128,9 @@ namespace ONKOS.UI
             _pnlPeersList.Controls.Clear();
 
             string query = (_txtPeerSearch.Text ?? string.Empty).Trim();
-            List<PeerInfo> peers = GetCombinedPeers()
+            bool hasFilterOrQuery = !string.Equals(_activeAreaFilter, "Todos", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrEmpty(query);
+
+            List<PeerInfo> peers = _cachedPeers
                 .Where(p => string.Equals(_activeAreaFilter, "Todos", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(p.Area, _activeAreaFilter, StringComparison.OrdinalIgnoreCase))
                 .Where(p => string.IsNullOrEmpty(query) ||
@@ -1070,9 +1151,15 @@ namespace ONKOS.UI
                     Height = 54,
                     Location = new Point(2, 0),
                     BackColor = _palette.SurfaceBg,
-                    Cursor = Cursors.Hand
+                    Cursor = hasFilterOrQuery ? Cursors.Default : Cursors.Hand
                 };
-                emptyCard.Click += (s, e) => AddManualPeer();
+                if (!hasFilterOrQuery)
+                    emptyCard.Click += (s, e) => AddManualPeer();
+
+                string emptyText = hasFilterOrQuery
+                    ? "Sin coincidencias para el filtro actual"
+                    : "Sin equipos en red · Pulsa ＋ para agregar IP";
+
                 emptyCard.Paint += (s, e) =>
                 {
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -1086,7 +1173,7 @@ namespace ONKOS.UI
                     }
                     TextRenderer.DrawText(
                         e.Graphics,
-                        "Sin equipos en red · Pulsa ＋ para agregar IP",
+                        emptyText,
                         ThemeManager.SecondaryFont,
                         new Rectangle(14, 0, emptyCard.Width - 28, emptyCard.Height),
                         _palette.TextSecondary,
@@ -1102,6 +1189,7 @@ namespace ONKOS.UI
                 PeerInfo peer = peers[i];
                 string key = PeerContactsStore.BuildContactKey(peer);
                 bool checkedState = _selectedPeerKeys.Contains(key);
+                bool online = IsPeerOnline(peer);
 
                 var card = new Panel
                 {
@@ -1155,13 +1243,14 @@ namespace ONKOS.UI
                         _palette.TextPrimary,
                         TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
-                    using (var dotB = new SolidBrush(_palette.StatusSuccess))
+                    using (var dotB = new SolidBrush(online ? _palette.StatusSuccess : _palette.TextSecondary))
                     {
                         e.Graphics.FillEllipse(dotB, 54, 34, 7, 7);
                     }
+                    string subPeer = online ? (peer.Area ?? "En línea") : ((peer.Area ?? "Guardado") + " · Sin señal reciente");
                     TextRenderer.DrawText(
                         e.Graphics,
-                        peer.Area ?? string.Empty,
+                        subPeer,
                         ThemeManager.SecondaryFont,
                         new Rectangle(67, 29, card.Width - 110, 18),
                         _palette.TextSecondary,
@@ -1440,8 +1529,7 @@ namespace ONKOS.UI
 
                     _discovery.UpsertPeer(peer.FullName, peer.Area, peer.IPv4, peer.MachineName, peer.FingerprintSha256);
                     _selectedPeerKeys.Add(PeerContactsStore.BuildContactKey(peer));
-                    RebuildAreaChips();
-                    RebuildPeerCards();
+                    RefreshPeersAndAreas();
                     UpdateSendPillAppearance();
                 }
             }
@@ -1512,8 +1600,9 @@ namespace ONKOS.UI
                         _selectedPaths.Add(p);
                 }
 
-                _isSendingMode = false;
-                SyncVisualState();
+                if (!_isSendingMode)
+                    SyncVisualState();
+
                 await RecalculateSelectionSizeAsync().ConfigureAwait(true);
             }
             catch (OperationCanceledException)
@@ -1554,20 +1643,26 @@ namespace ONKOS.UI
         {
             if (_isSendingMode)
             {
-                _queue.CancelAllActive();
-                UpdateSendPillAppearance();
+                DialogResult res = MessageBox.Show(
+                    this,
+                    "¿Cancelar los envíos activos?",
+                    UiResources.AppTitle,
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+                if (res == DialogResult.Yes)
+                {
+                    _queue.CancelAllActive();
+                    UpdateSendPillAppearance();
+                }
                 return;
             }
 
-            List<PeerInfo> targets = GetCombinedPeers()
+            List<PeerInfo> targets = _cachedPeers
                 .Where(p => _selectedPeerKeys.Contains(PeerContactsStore.BuildContactKey(p)))
                 .ToList();
 
             if (targets.Count == 0 || _selectedPaths.Count == 0)
                 return;
-
-            foreach (PeerInfo t in targets)
-                AddressBookStore.UpsertContact(t);
 
             List<string> itemsToSend = _selectedPaths.ToList();
             int fileCount = itemsToSend.Count;
@@ -1575,6 +1670,7 @@ namespace ONKOS.UI
 
             _queue.EnqueueBatch(itemsToSend, targets);
             _selectedPaths.Clear();
+            _selectedPeerKeys.Clear();
             _cachedSelectionBytes = 0L;
             _isSendingMode = true;
             _lblSendSummary.Text = $"{fileCount} {(fileCount == 1 ? "archivo" : "archivos")} → {peerCount} {(peerCount == 1 ? "equipo" : "equipos")}";
@@ -1606,7 +1702,7 @@ namespace ONKOS.UI
         {
             using (var dlg = new ActivityForm(initialTab))
                 dlg.ShowDialog(this);
-            RefreshActivityBadge();
+            RefreshActivityBadge(showToastForNew: false);
         }
 
         private void OpenSettings()
@@ -1617,7 +1713,7 @@ namespace ONKOS.UI
                 {
                     _palette = ThemeManager.GetCurrentPalette();
                     ApplyPaletteToMain();
-                    RefreshActivityBadge();
+                    RefreshActivityBadge(showToastForNew: false);
                 }
             }
         }
