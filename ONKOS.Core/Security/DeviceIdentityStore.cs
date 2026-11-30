@@ -1,7 +1,9 @@
 using System;
 using System.IO;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Security.Principal;
 using System.Threading;
 using ONKOS.Core.Logging;
 using ONKOS.Core.Storage;
@@ -39,10 +41,32 @@ namespace ONKOS.Core.Security
             }
         }
 
+        private static Mutex OpenOrCreateSharedMutex(string name, out bool createdNew)
+        {
+            var mutexSecurity = new MutexSecurity();
+            var authUsers = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
+            mutexSecurity.AddAccessRule(new MutexAccessRule(authUsers, MutexRights.FullControl, AccessControlType.Allow));
+
+            bool wasCreated = false;
+            Mutex createdMutex = null;
+            try
+            {
+                createdMutex = new Mutex(false, name, out wasCreated, mutexSecurity);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                createdMutex = Mutex.OpenExisting(name, MutexRights.Synchronize | MutexRights.Modify);
+                wasCreated = false;
+            }
+
+            createdNew = wasCreated;
+            return createdMutex;
+        }
+
         public static X509Certificate2 GetOrCreateCertificate()
         {
             bool createdNew;
-            using (var mutex = new Mutex(false, IdentityMutex, out createdNew))
+            using (Mutex mutex = OpenOrCreateSharedMutex(IdentityMutex, out createdNew))
             {
                 bool acquired = false;
                 try
@@ -78,6 +102,11 @@ namespace ONKOS.Core.Security
 
                     string tempPfx = pfxPath + ".tmp";
                     string tempSecret = secretPath + ".tmp";
+
+                    if (File.Exists(tempPfx))
+                        File.Delete(tempPfx);
+                    if (File.Exists(tempSecret))
+                        File.Delete(tempSecret);
 
                     File.WriteAllBytes(tempPfx, pfxBytes);
                     File.WriteAllBytes(tempSecret, protectedSecret);
