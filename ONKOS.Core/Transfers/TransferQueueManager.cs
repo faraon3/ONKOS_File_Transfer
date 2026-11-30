@@ -194,7 +194,7 @@ namespace ONKOS.Core.Transfers
         public event Action<TransferQueueJob> JobUpdated;
         public event Action<TransferJob> TransferUpdated;
         public event Action QueueChanged;
-        public event Action<IReadOnlyList<TransferJob>> BatchCompleted;
+        public event Action BatchCompleted;
 
         public TransferQueueManager(int port = 5050, int maxRetries = 3, TransferLimits limits = null)
         {
@@ -224,6 +224,15 @@ namespace ONKOS.Core.Transfers
                     _workerTask = Task.Run(() => WorkerLoopAsync(_lifecycleCts.Token));
                 }
             }
+        }
+
+        public void SetLocalProfile(PeerInfo localPeer)
+        {
+            if (localPeer == null)
+                return;
+
+            _senderName = ResolvePeerName(localPeer, Environment.UserName);
+            _senderArea = ResolvePeerArea(localPeer);
         }
 
         public void SetLocalProfile(string senderName, string senderArea = "")
@@ -589,11 +598,7 @@ namespace ONKOS.Core.Transfers
 
                 if (!_jobs.Values.Any(j => j.State == QueueJobState.Queued || j.State == QueueJobState.Sending || j.State == QueueJobState.Preparing))
                 {
-                    try
-                    {
-                        var snapshot = GetAllJobs();
-                        BatchCompleted?.Invoke(snapshot);
-                    }
+                    try { BatchCompleted?.Invoke(); }
                     catch { }
                 }
             }
@@ -951,6 +956,26 @@ namespace ONKOS.Core.Transfers
             }
 
             return fallback ?? "Destino";
+        }
+
+        private static string ResolvePeerArea(PeerInfo peer)
+        {
+            if (peer == null)
+                return string.Empty;
+
+            string[] props = new[] { "Area", "Department", "Role" };
+            foreach (string name in props)
+            {
+                var p = peer.GetType().GetProperty(name);
+                if (p != null && p.PropertyType == typeof(string))
+                {
+                    string val = (string)p.GetValue(peer, null);
+                    if (!string.IsNullOrWhiteSpace(val))
+                        return val.Trim();
+                }
+            }
+
+            return string.Empty;
         }
 
         private static string FormatFriendlyError(Exception ex)
