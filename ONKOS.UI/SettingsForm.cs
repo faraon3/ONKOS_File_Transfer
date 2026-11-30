@@ -22,6 +22,7 @@ namespace ONKOS.UI
         private readonly ComboBox _cmbTheme;
         private readonly CheckBox _chkAutoStart;
         private readonly CheckBox _chkAutoAccept;
+        private readonly CheckBox _chkSound;
         private readonly Panel _pnlAdvanced;
         private readonly TextBox _txtDiag;
         private readonly Timer _fadeTimer;
@@ -34,8 +35,8 @@ namespace ONKOS.UI
             Text = "Configuración";
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96F, 96F);
-            Size = new Size(480, 560);
-            MinimumSize = new Size(400, 420);
+            Size = new Size(480, 600);
+            MinimumSize = new Size(400, 440);
             StartPosition = FormStartPosition.CenterParent;
             Opacity = ThemeManager.AreAnimationsEnabled() ? 0.0 : 1.0;
             BackColor = p.WindowBg;
@@ -124,7 +125,7 @@ namespace ONKOS.UI
                 Text = "Iniciar con Windows",
                 Appearance = Appearance.Button,
                 FlatStyle = FlatStyle.Flat,
-                Size = new Size(210, 34),
+                Size = new Size(220, 34),
                 Location = new Point(18, 184),
                 Checked = IsAutoStartEnabled()
             };
@@ -138,7 +139,7 @@ namespace ONKOS.UI
                 Text = "Autoaceptar autorizados",
                 Appearance = Appearance.Button,
                 FlatStyle = FlatStyle.Flat,
-                Size = new Size(210, 34),
+                Size = new Size(220, 34),
                 Location = new Point(18, 226),
                 Checked = pol.AutoAcceptAuthorized
             };
@@ -151,13 +152,26 @@ namespace ONKOS.UI
                 ReceiverPolicyStore.Save(cur);
             };
 
+            _chkSound = new CheckBox
+            {
+                Text = "Sonido en notificaciones",
+                Appearance = Appearance.Button,
+                FlatStyle = FlatStyle.Flat,
+                Size = new Size(220, 34),
+                Location = new Point(18, 268),
+                Checked = VisualToastForm.IsSoundEnabled()
+            };
+            _chkSound.FlatAppearance.BorderSize = 1;
+            _chkSound.FlatAppearance.BorderColor = p.BorderSoft;
+            _chkSound.CheckedChanged += (s, e) => VisualToastForm.SetSoundEnabled(_chkSound.Checked);
+
             var lnkAdv = new LinkLabel
             {
                 Text = "Avanzado",
                 Font = ThemeManager.SecondaryFont,
                 LinkColor = p.AccentStart,
                 LinkBehavior = LinkBehavior.HoverUnderline,
-                Location = new Point(18, 276),
+                Location = new Point(18, 318),
                 AutoSize = true
             };
             lnkAdv.Click += (s, e) =>
@@ -170,7 +184,7 @@ namespace ONKOS.UI
 
             _pnlAdvanced = new Panel
             {
-                Location = new Point(18, 302),
+                Location = new Point(18, 344),
                 Size = new Size(416, 195),
                 Visible = false
             };
@@ -204,7 +218,7 @@ namespace ONKOS.UI
             };
 
             _pnlAdvanced.Controls.AddRange(new Control[] { btnCopy, btnLogs, _txtDiag });
-            root.Controls.AddRange(new Control[] { lblTitle, lblInbox, _txtInbox, btnPick, lblTheme, _cmbTheme, _chkAutoStart, _chkAutoAccept, lnkAdv, _pnlAdvanced });
+            root.Controls.AddRange(new Control[] { lblTitle, lblInbox, _txtInbox, btnPick, lblTheme, _cmbTheme, _chkAutoStart, _chkAutoAccept, _chkSound, lnkAdv, _pnlAdvanced });
 
             _fadeTimer = new Timer { Interval = 18 };
             _fadeTimer.Tick += (s, e) =>
