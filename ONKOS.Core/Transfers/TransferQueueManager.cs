@@ -6,7 +6,6 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net.Security;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,7 +13,6 @@ using ONKOS.Core.Logging;
 using ONKOS.Core.Models;
 using ONKOS.Core.Protocol;
 using ONKOS.Core.Security;
-using ONKOS.Core.Storage;
 
 namespace ONKOS.Core.Transfers
 {
@@ -44,11 +42,68 @@ namespace ONKOS.Core.Transfers
         public int ProgressPercent { get; set; }
         public int Attempt { get; set; }
         public string StatusMessage { get; set; }
+        public string ErrorMessage { get; set; }
         public string PreparedPackagePath { get; set; }
         public string PreparedSha256 { get; set; }
         public bool IsPreparedZip { get; set; }
         public DateTime CreatedUtc { get; set; }
         public DateTime UpdatedUtc { get; set; }
+
+        public string FileName
+        {
+            get => DisplayName;
+            set => DisplayName = value;
+        }
+
+        public QueueItemState Status
+        {
+            get => State;
+            set => State = value;
+        }
+    }
+
+    public sealed class TransferJob
+    {
+        public string JobId { get; set; }
+        public string SourcePath { get; set; }
+        public string DisplayName { get; set; }
+        public string FileName { get; set; }
+        public long SizeBytes { get; set; }
+        public string TargetIp { get; set; }
+        public string TargetName { get; set; }
+        public QueueItemState State { get; set; }
+        public QueueItemState Status { get; set; }
+        public int ProgressPercent { get; set; }
+        public int Attempt { get; set; }
+        public string StatusMessage { get; set; }
+        public string ErrorMessage { get; set; }
+        public DateTime CreatedUtc { get; set; }
+        public DateTime UpdatedUtc { get; set; }
+
+        public static TransferJob FromQueueJob(TransferQueueJob q)
+        {
+            if (q == null)
+                return new TransferJob();
+
+            return new TransferJob
+            {
+                JobId = q.JobId,
+                SourcePath = q.SourcePath,
+                DisplayName = q.DisplayName,
+                FileName = q.DisplayName,
+                SizeBytes = q.SizeBytes,
+                TargetIp = q.TargetIp,
+                TargetName = q.TargetName,
+                State = q.State,
+                Status = q.State,
+                ProgressPercent = q.ProgressPercent,
+                Attempt = q.Attempt,
+                StatusMessage = q.StatusMessage,
+                ErrorMessage = q.ErrorMessage,
+                CreatedUtc = q.CreatedUtc,
+                UpdatedUtc = q.UpdatedUtc
+            };
+        }
     }
 
     public sealed class PreparedBatchArtifact
@@ -79,6 +134,7 @@ namespace ONKOS.Core.Transfers
         private bool _disposed;
 
         public event Action<TransferQueueJob> JobUpdated;
+        public event Action<TransferJob> TransferUpdated;
 
         public TransferQueueManager(int port = 5050, int maxRetries = 3, TransferLimits limits = null)
         {
@@ -94,6 +150,14 @@ namespace ONKOS.Core.Transfers
         {
             return _jobs.Values
                 .OrderBy(j => j.CreatedUtc)
+                .ToList();
+        }
+
+        public IReadOnlyList<TransferJob> GetAllJobs()
+        {
+            return _jobs.Values
+                .OrderBy(j => j.CreatedUtc)
+                .Select(TransferJob.FromQueueJob)
                 .ToList();
         }
 
@@ -181,12 +245,24 @@ namespace ONKOS.Core.Transfers
             {
                 job.Attempt = 0;
                 job.ProgressPercent = 0;
+                job.ErrorMessage = string.Empty;
                 job.State = QueueItemState.Queued;
                 job.StatusMessage = "Reintentando envío";
                 job.UpdatedUtc = DateTime.UtcNow;
                 NotifyUpdated(job);
                 ReleaseSignalSafe();
             }
+        }
+
+        public IReadOnlyList<TransferJob> Enqueue(
+            IEnumerable<string> sourcePaths,
+            IEnumerable<PeerInfo> targets,
+            string senderName = "",
+            string senderArea = "")
+        {
+            return EnqueueBatch(sourcePaths, targets, senderName, senderArea)
+                .Select(TransferJob.FromQueueJob)
+                .ToList();
         }
 
         public IReadOnlyList<TransferQueueJob> EnqueueBatch(
@@ -252,6 +328,7 @@ namespace ONKOS.Core.Transfers
                         ProgressPercent = 0,
                         Attempt = 0,
                         StatusMessage = _globalPaused ? "En pausa" : "En cola",
+                        ErrorMessage = string.Empty,
                         PreparedPackagePath = prep.PackagePath,
                         PreparedSha256 = prep.Sha256Hex,
                         IsPreparedZip = prep.IsZip,
@@ -385,6 +462,7 @@ namespace ONKOS.Core.Transfers
                         job.State = QueueItemState.Completed;
                         job.ProgressPercent = 100;
                         job.StatusMessage = "Enviado";
+                        job.ErrorMessage = string.Empty;
                         job.UpdatedUtc = DateTime.UtcNow;
                         NotifyUpdated(job);
                         CleanupUnusedTempIfNoOtherActiveJobs(job.PreparedPackagePath, job.JobId);
@@ -400,6 +478,7 @@ namespace ONKOS.Core.Transfers
                         job.StatusMessage = string.IsNullOrWhiteSpace(ex.Message)
                             ? "Pendiente de aprobación por Sistemas"
                             : ex.Message;
+                        job.ErrorMessage = job.StatusMessage;
                         job.UpdatedUtc = DateTime.UtcNow;
                         NotifyUpdated(job);
                         FileLogger.Instance.Warn("TransferQueue", $"Envío detenido por autorización para '{job.DisplayName}' -> {job.TargetIp}: {job.StatusMessage}");
@@ -411,8 +490,10 @@ namespace ONKOS.Core.Transfers
 
                         if (attempt >= _maxRetries)
                         {
+                            string friendly = FormatFriendlyError(ex);
                             job.State = QueueItemState.Failed;
-                            job.StatusMessage = FormatFriendlyError(ex);
+                            job.StatusMessage = friendly;
+                            job.ErrorMessage = friendly;
                             job.UpdatedUtc = DateTime.UtcNow;
                             NotifyUpdated(job);
                             CleanupUnusedTempIfNoOtherActiveJobs(job.PreparedPackagePath, job.JobId);
@@ -497,7 +578,6 @@ namespace ONKOS.Core.Transfers
                         SecureTransferProtocol.WriteManifestItem(writer, item);
                         writer.Flush();
 
-                        // Leer respuesta inicial del receptor antes de transmitir el payload completo
                         string ackStatus = await ReadWithTimeoutAsync(() => reader.ReadString(), ioTimeout, token).ConfigureAwait(false);
                         if (!string.Equals(ackStatus, "OK", StringComparison.Ordinal))
                         {
@@ -728,6 +808,9 @@ namespace ONKOS.Core.Transfers
         private void NotifyUpdated(TransferQueueJob job)
         {
             try { JobUpdated?.Invoke(job); }
+            catch { }
+
+            try { TransferUpdated?.Invoke(TransferJob.FromQueueJob(job)); }
             catch { }
         }
 
