@@ -53,7 +53,7 @@ namespace ONKOS.Core.Protocol
                 throw new PlatformNotSupportedException("Windows 7 o anterior no está habilitado para TLS 1.2+ seguro en ONKOS File Transfer 2.0.");
 
 #pragma warning disable CS0618
-            return SslProtocols.Tls12 | SslProtocols.Tls13;
+            return SslProtocols.Tls12;
 #pragma warning restore CS0618
         }
 
@@ -333,3 +333,5 @@ namespace ONKOS.Core.Protocol
         }
     }
 }
+
+¿Te compiló sin errores este archivo o necesitabas el código completo de algún otro archivo de `ONKOS.Core` o `ONKOS.Service`?
