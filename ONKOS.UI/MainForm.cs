@@ -72,17 +72,19 @@ namespace ONKOS.UI
         private readonly Panel _pnlComposeState;
         private readonly Button _btnAddMoreBar;
         private readonly Label _lblFilesSummary;
-        private readonly DoubleBufferedPanel _pnlFilesList;
+        private readonly ModernScrollContainer _scrollFiles;
         private readonly FlowLayoutPanel _pnlAreaChips;
+        private readonly DoubleBufferedPanel _pnlSearchBox;
         private readonly TextBox _txtPeerSearch;
-        private readonly DoubleBufferedPanel _pnlPeersList;
+        private readonly Label _lblSearchPlaceholder;
+        private readonly ModernScrollContainer _scrollPeers;
 
         // Estado 3: Enviando / Cola
         private readonly Panel _pnlSendingState;
         private readonly Label _lblSendSummary;
         private readonly LinkLabel _lnkEditBatch;
         private readonly Label _lblSendingProgressTitle;
-        private readonly DoubleBufferedPanel _pnlQueueList;
+        private readonly ModernScrollContainer _scrollQueue;
 
         // Pie
         private readonly Panel _pnlFooter;
@@ -255,14 +257,13 @@ namespace ONKOS.UI
             };
             pnlFilesHeader.Controls.AddRange(new Control[] { lblForSend, _lblFilesSummary });
 
-            _pnlFilesList = new DoubleBufferedPanel
+            _scrollFiles = new ModernScrollContainer
             {
                 Dock = DockStyle.Top,
                 Height = 148,
-                AutoScroll = true,
                 BackColor = _palette.WindowBg
             };
-            _pnlFilesList.Resize += (s, e) => RebuildFileCards();
+            _scrollFiles.Resize += (s, e) => RebuildFileCards();
 
             var lblSendTo = new Label
             {
@@ -273,6 +274,71 @@ namespace ONKOS.UI
                 Height = 22,
                 Padding = new Padding(0, 6, 0, 0)
             };
+
+            // Buscador siempre visible por nombre de persona, área o IPv4
+            var pnlSearchWrap = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 40,
+                Padding = new Padding(0, 2, 0, 6),
+                BackColor = _palette.WindowBg
+            };
+
+            _pnlSearchBox = new DoubleBufferedPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = _palette.SurfaceBg
+            };
+            _pnlSearchBox.Paint += (s, e) =>
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                var r = new RectangleF(0.5F, 0.5F, _pnlSearchBox.Width - 1F, _pnlSearchBox.Height - 1F);
+                using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 11F))
+                using (var b = new SolidBrush(_palette.SurfaceBg))
+                using (var pen = new Pen(_txtPeerSearch.Focused ? _palette.AccentStart : _palette.BorderSoft, 1F))
+                {
+                    e.Graphics.FillPath(b, gp);
+                    e.Graphics.DrawPath(pen, gp);
+                }
+                LineIcons.DrawIcon(e.Graphics, LineIconKind.Search, new Rectangle(10, 7, 18, 18), _palette.TextSecondary, 1.6F);
+            };
+
+            _txtPeerSearch = new TextBox
+            {
+                Location = new Point(34, 7),
+                Size = new Size(340, 20),
+                BackColor = _palette.SurfaceBg,
+                ForeColor = _palette.TextPrimary,
+                BorderStyle = BorderStyle.None,
+                Font = ThemeManager.BodyFont
+            };
+            _lblSearchPlaceholder = new Label
+            {
+                Text = "Buscar por nombre de persona, área o IP...",
+                Font = ThemeManager.SecondaryFont,
+                ForeColor = _palette.TextSecondary,
+                BackColor = _palette.SurfaceBg,
+                Location = new Point(34, 8),
+                AutoSize = true,
+                Cursor = Cursors.IBeam
+            };
+            _lblSearchPlaceholder.Click += (s, e) => _txtPeerSearch.Focus();
+
+            _txtPeerSearch.GotFocus += (s, e) => _pnlSearchBox.Invalidate();
+            _txtPeerSearch.LostFocus += (s, e) => _pnlSearchBox.Invalidate();
+            _txtPeerSearch.TextChanged += (s, e) =>
+            {
+                _lblSearchPlaceholder.Visible = string.IsNullOrEmpty(_txtPeerSearch.Text);
+                RebuildPeerCards();
+            };
+
+            _pnlSearchBox.Resize += (s, e) =>
+            {
+                _txtPeerSearch.Width = Math.Max(100, _pnlSearchBox.Width - 46);
+            };
+            _pnlSearchBox.Controls.Add(_txtPeerSearch);
+            _pnlSearchBox.Controls.Add(_lblSearchPlaceholder);
+            pnlSearchWrap.Controls.Add(_pnlSearchBox);
 
             _pnlAreaChips = new FlowLayoutPanel
             {
@@ -286,30 +352,18 @@ namespace ONKOS.UI
             };
             _pnlAreaChips.Resize += (s, e) => RebuildAreaChips();
 
-            _txtPeerSearch = new TextBox
-            {
-                Dock = DockStyle.Top,
-                Height = 28,
-                BackColor = _palette.SurfaceBg,
-                ForeColor = _palette.TextPrimary,
-                BorderStyle = BorderStyle.FixedSingle,
-                Visible = false
-            };
-            _txtPeerSearch.TextChanged += (s, e) => RebuildPeerCards();
-
-            _pnlPeersList = new DoubleBufferedPanel
+            _scrollPeers = new ModernScrollContainer
             {
                 Dock = DockStyle.Fill,
-                AutoScroll = true,
                 BackColor = _palette.WindowBg
             };
-            _pnlPeersList.Resize += (s, e) => RebuildPeerCards();
+            _scrollPeers.Resize += (s, e) => RebuildPeerCards();
 
-            _pnlComposeState.Controls.Add(_pnlPeersList);
-            _pnlComposeState.Controls.Add(_txtPeerSearch);
+            _pnlComposeState.Controls.Add(_scrollPeers);
             _pnlComposeState.Controls.Add(_pnlAreaChips);
+            _pnlComposeState.Controls.Add(pnlSearchWrap);
             _pnlComposeState.Controls.Add(lblSendTo);
-            _pnlComposeState.Controls.Add(_pnlFilesList);
+            _pnlComposeState.Controls.Add(_scrollFiles);
             _pnlComposeState.Controls.Add(pnlFilesHeader);
             _pnlComposeState.Controls.Add(_btnAddMoreBar);
 
@@ -370,15 +424,14 @@ namespace ONKOS.UI
             };
             pnlSendingHeader.Controls.AddRange(new Control[] { lblSendingLabel, _lblSendingProgressTitle });
 
-            _pnlQueueList = new DoubleBufferedPanel
+            _scrollQueue = new ModernScrollContainer
             {
                 Dock = DockStyle.Fill,
-                AutoScroll = true,
                 BackColor = _palette.WindowBg
             };
-            _pnlQueueList.Resize += (s, e) => RebuildQueueCards();
+            _scrollQueue.Resize += (s, e) => RebuildQueueCards();
 
-            _pnlSendingState.Controls.Add(_pnlQueueList);
+            _pnlSendingState.Controls.Add(_scrollQueue);
             _pnlSendingState.Controls.Add(pnlSendingHeader);
             _pnlSendingState.Controls.Add(pnlBatchBanner);
 
@@ -399,7 +452,7 @@ namespace ONKOS.UI
             };
             _pnlLockBadge.Paint += (s, e) => LineIcons.DrawIcon(e.Graphics, LineIconKind.Lock, new Rectangle(1, 1, 16, 16), _palette.TextSecondary, 1.5F);
             var tip = new ToolTip();
-            tip.SetToolTip(_pnlLockBadge, "Conexión cifrada");
+            tip.SetToolTip(_pnlLockBadge, "Conexión cifrada TLS 1.2+");
 
             _pnlServiceDot = new DoubleBufferedPanel
             {
@@ -729,7 +782,7 @@ namespace ONKOS.UI
 
         private void ShowHelpDialog()
         {
-            MessageBox.Show(this, UiResources.HelpMessage, UiResources.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            ModernAlertDialog.ShowInfo(this, "Ayuda rápida", UiResources.HelpMessage);
         }
 
         private void OpenInboxFolder()
@@ -746,6 +799,7 @@ namespace ONKOS.UI
             catch (Exception ex)
             {
                 FileLogger.Instance.Warn("UI.MainForm", $"No se pudo abrir carpeta de recibidos ({ex.Message}).");
+                ModernAlertDialog.ShowError(this, "No se pudo abrir la carpeta", ex.Message);
             }
         }
 
@@ -986,10 +1040,11 @@ namespace ONKOS.UI
 
         private void RebuildFileCards()
         {
-            _pnlFilesList.SuspendLayout();
-            DisposeAndClearControls(_pnlFilesList);
+            Panel content = _scrollFiles.ContentPanel;
+            content.SuspendLayout();
+            DisposeAndClearControls(content);
 
-            int cardWidth = Math.Max(220, _pnlFilesList.ClientSize.Width - 22);
+            int cardWidth = Math.Max(220, _scrollFiles.ClientSize.Width - 14);
             int cardHeight = 52;
             int gap = 8;
 
@@ -1076,10 +1131,14 @@ namespace ONKOS.UI
                         TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
                 };
 
-                _pnlFilesList.Controls.Add(card);
+                content.Controls.Add(card);
             }
 
-            _pnlFilesList.ResumeLayout();
+            content.Height = _selectedPaths.Count > 0 ? (_selectedPaths.Count * (cardHeight + gap)) - gap + 4 : 10;
+            content.ResumeLayout();
+            _scrollFiles.AttachWheelRecursive(content);
+            _scrollFiles.SyncLayout();
+
             _lblFilesSummary.Text = _selectedPaths.Count > 0
                 ? $"{_selectedPaths.Count} {(_selectedPaths.Count == 1 ? "elemento" : "elementos")} · {FormatBytes(_cachedSelectionBytes)}"
                 : string.Empty;
@@ -1145,7 +1204,6 @@ namespace ONKOS.UI
         private void RefreshPeersAndAreas()
         {
             _cachedPeers = LoadDeduplicatedPeers();
-            _txtPeerSearch.Visible = _cachedPeers.Count > 8;
             if (!_isSendingMode && _selectedPaths.Count > 0)
             {
                 RebuildAreaChips();
@@ -1155,8 +1213,9 @@ namespace ONKOS.UI
 
         private void RebuildPeerCards()
         {
-            _pnlPeersList.SuspendLayout();
-            DisposeAndClearControls(_pnlPeersList);
+            Panel content = _scrollPeers.ContentPanel;
+            content.SuspendLayout();
+            DisposeAndClearControls(content);
 
             string query = (_txtPeerSearch.Text ?? string.Empty).Trim();
             bool hasFilterOrQuery = !string.Equals(_activeAreaFilter, "Todos", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrEmpty(query);
@@ -1170,7 +1229,7 @@ namespace ONKOS.UI
                             (!string.IsNullOrEmpty(p.IPv4) && p.IPv4.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0))
                 .ToList();
 
-            int cardWidth = Math.Max(220, _pnlPeersList.ClientSize.Width - 22);
+            int cardWidth = Math.Max(220, _scrollPeers.ClientSize.Width - 14);
             int cardHeight = 54;
             int gap = 8;
 
@@ -1188,8 +1247,8 @@ namespace ONKOS.UI
                     emptyCard.Click += (s, e) => AddManualPeer();
 
                 string emptyText = hasFilterOrQuery
-                    ? "Sin coincidencias para el filtro actual"
-                    : "Sin equipos en red · Pulsa ＋ para agregar IP";
+                    ? "No se encontraron personas con ese nombre o IP"
+                    : "Sin equipos en red · Pulsa ＋ para agregar por nombre o IP";
 
                 emptyCard.Paint += (s, e) =>
                 {
@@ -1210,8 +1269,11 @@ namespace ONKOS.UI
                         _palette.TextSecondary,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 };
-                _pnlPeersList.Controls.Add(emptyCard);
-                _pnlPeersList.ResumeLayout();
+                content.Controls.Add(emptyCard);
+                content.Height = 60;
+                content.ResumeLayout();
+                _scrollPeers.AttachWheelRecursive(content);
+                _scrollPeers.SyncLayout();
                 return;
             }
 
@@ -1279,7 +1341,7 @@ namespace ONKOS.UI
                     {
                         e.Graphics.FillEllipse(dotB, 54, 34, 7, 7);
                     }
-                    string subPeer = online ? (peer.Area ?? "En línea") : ((peer.Area ?? "Guardado") + " · Sin señal reciente");
+                    string subPeer = $"{(string.IsNullOrWhiteSpace(peer.Area) ? "General" : peer.Area)} · {peer.IPv4}";
                     TextRenderer.DrawText(
                         e.Graphics,
                         subPeer,
@@ -1303,22 +1365,26 @@ namespace ONKOS.UI
                     }
                 };
 
-                _pnlPeersList.Controls.Add(card);
+                content.Controls.Add(card);
             }
 
-            _pnlPeersList.ResumeLayout();
+            content.Height = (peers.Count * (cardHeight + gap)) - gap + 4;
+            content.ResumeLayout();
+            _scrollPeers.AttachWheelRecursive(content);
+            _scrollPeers.SyncLayout();
         }
 
         private void RebuildQueueCards()
         {
-            _pnlQueueList.SuspendLayout();
-            DisposeAndClearControls(_pnlQueueList);
+            Panel content = _scrollQueue.ContentPanel;
+            content.SuspendLayout();
+            DisposeAndClearControls(content);
 
             List<TransferJob> jobs = _queue.GetSnapshot();
             int completedCount = jobs.Count(j => j.State == QueueJobState.Completed);
             _lblSendingProgressTitle.Text = $"{completedCount} de {jobs.Count} completado";
 
-            int cardWidth = Math.Max(220, _pnlQueueList.ClientSize.Width - 22);
+            int cardWidth = Math.Max(220, _scrollQueue.ClientSize.Width - 14);
             int yPos = 2;
             int gap = 8;
 
@@ -1552,11 +1618,14 @@ namespace ONKOS.UI
                     card.Controls.Add(lnkTech);
                 }
 
-                _pnlQueueList.Controls.Add(card);
+                content.Controls.Add(card);
                 yPos += cardHeight + gap;
             }
 
-            _pnlQueueList.ResumeLayout();
+            content.Height = Math.Max(10, yPos);
+            content.ResumeLayout();
+            _scrollQueue.AttachWheelRecursive(content);
+            _scrollQueue.SyncLayout();
         }
 
         private void AddManualPeer()
@@ -1685,13 +1754,12 @@ namespace ONKOS.UI
         {
             if (_isSendingMode)
             {
-                DialogResult res = MessageBox.Show(
+                if (ModernAlertDialog.ShowConfirm(
                     this,
-                    "¿Cancelar los envíos activos?",
-                    UiResources.AppTitle,
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question);
-                if (res == DialogResult.Yes)
+                    "Cancelar envío",
+                    "¿Deseas detener y cancelar los envíos que están en curso?",
+                    "Sí, cancelar",
+                    "Continuar"))
                 {
                     _queue.CancelAllActive();
                     UpdateSendPillAppearance();
@@ -1785,13 +1853,16 @@ namespace ONKOS.UI
             _lnkChooseFolder.BackColor = _palette.SurfaceBg;
             _lnkChooseFolder.LinkColor = _palette.AccentStart;
             _pnlComposeState.BackColor = _palette.WindowBg;
-            _pnlFilesList.BackColor = _palette.WindowBg;
+            _scrollFiles.BackColor = _palette.WindowBg;
             _pnlAreaChips.BackColor = _palette.WindowBg;
-            _pnlPeersList.BackColor = _palette.WindowBg;
+            _scrollPeers.BackColor = _palette.WindowBg;
+            _pnlSearchBox.BackColor = _palette.SurfaceBg;
             _txtPeerSearch.BackColor = _palette.SurfaceBg;
             _txtPeerSearch.ForeColor = _palette.TextPrimary;
+            _lblSearchPlaceholder.BackColor = _palette.SurfaceBg;
+            _lblSearchPlaceholder.ForeColor = _palette.TextSecondary;
             _pnlSendingState.BackColor = _palette.WindowBg;
-            _pnlQueueList.BackColor = _palette.WindowBg;
+            _scrollQueue.BackColor = _palette.WindowBg;
             _lnkEditBatch.LinkColor = _palette.AccentStart;
             _pnlFooter.BackColor = _palette.WindowBg;
             _lblUserName.ForeColor = _palette.TextPrimary;
