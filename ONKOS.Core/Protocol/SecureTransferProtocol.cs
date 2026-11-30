@@ -7,10 +7,8 @@ using System.Net.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using ONKOS.Core.Logging;
 using ONKOS.Core.Security;
 
 namespace ONKOS.Core.Protocol
@@ -25,7 +23,7 @@ namespace ONKOS.Core.Protocol
         public int IoTimeoutMs { get; set; } = 30000;
         public HashSet<string> BlockedExtensions { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            ".bat", ".cmd", ".com", ".cpl", ".hta", ".js", ".jse", ".msc", ".msi", ".msp", ".pif", ".ps1", ".reg", ".scr", ".vbs", ".vbe", ".wsf", ".wsh"
+            ".bat", ".cmd", ".com", ".cpl", ".exe", ".dll", ".hta", ".js", ".jse", ".lnk", ".msc", ".msi", ".msp", ".pif", ".ps1", ".reg", ".scr", ".vbs", ".vbe", ".wsf", ".wsh"
         };
     }
 
@@ -50,7 +48,7 @@ namespace ONKOS.Core.Protocol
         public static SslProtocols GetSupportedTlsProtocols()
         {
             if (DeviceIdentityStore.IsWindows7OrOlder())
-                throw new PlatformNotSupportedException("Windows 7 o anterior no está habilitado para TLS 1.2+ seguro en ONKOS File Transfer 2.0.");
+                throw new PlatformNotSupportedException("Windows 7 o anterior no está habilitado para TLS 1.2 seguro en ONKOS File Transfer 2.0.");
 
 #pragma warning disable CS0618
             return SslProtocols.Tls12;
@@ -87,15 +85,16 @@ namespace ONKOS.Core.Protocol
             string[] segments = normalized.Split(new[] { '/' }, StringSplitOptions.None);
             var cleanSegments = new List<string>(segments.Length);
 
-            foreach (string seg in segments)
+            foreach (string rawSeg in segments)
             {
+                string seg = rawSeg.TrimEnd(' ', '.');
                 if (string.IsNullOrEmpty(seg) || seg == "." || seg == "..")
-                    throw new InvalidDataException("Secuencia de ruta inválida (path traversal).");
+                    throw new InvalidDataException("Secuencia o nombre de ruta no válido.");
 
                 if (seg.IndexOfAny(invalidChars) >= 0)
                     throw new InvalidDataException("Nombre de archivo o carpeta con caracteres no válidos.");
 
-                string upperNoExt = Path.GetFileNameWithoutExtension(seg).ToUpperInvariant();
+                string upperNoExt = Path.GetFileNameWithoutExtension(seg).TrimEnd(' ', '.').ToUpperInvariant();
                 if (ReservedWindowsNames.Contains(upperNoExt))
                     throw new InvalidDataException("Nombre reservado de Windows no permitido.");
 
@@ -103,7 +102,7 @@ namespace ONKOS.Core.Protocol
             }
 
             string finalRel = string.Join(Path.DirectorySeparatorChar.ToString(), cleanSegments);
-            string ext = Path.GetExtension(finalRel);
+            string ext = Path.GetExtension(finalRel).TrimEnd(' ', '.');
             if (!string.IsNullOrEmpty(ext) && limits != null && limits.BlockedExtensions.Contains(ext))
                 throw new InvalidDataException($"Extensión bloqueada por política: {ext}");
 
