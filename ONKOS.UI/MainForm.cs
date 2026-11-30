@@ -507,7 +507,7 @@ namespace ONKOS.UI
                 if (entry == null || string.IsNullOrWhiteSpace(entry.IPv4)) continue;
                 var p = new PeerInfo
                 {
-                    FullName = string.IsNullOrWhiteSpace(entry.DisplayName) ? ("Equipo " + entry.IPv4) : entry.DisplayName,
+                    FullName = string.IsNullOrWhiteSpace(entry.FullName) ? ("Equipo " + entry.IPv4) : entry.FullName,
                     Area = string.IsNullOrWhiteSpace(entry.Area) ? (entry.GroupName ?? string.Empty) : entry.Area,
                     IPv4 = entry.IPv4.Trim(),
                     MachineName = entry.IPv4.Trim(),
