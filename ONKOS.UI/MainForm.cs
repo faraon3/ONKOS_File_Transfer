@@ -150,8 +150,7 @@ namespace ONKOS.UI
             _pnlAvatarBtn = new Panel
             {
                 Size = new Size(34, 34),
-                Location = new Point(Width - 54, 17),
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                Location = new Point(Math.Max(120, ClientSize.Width - 52), 17),
                 Cursor = Cursors.Hand
             };
             _pnlAvatarBtn.Paint += OnAvatarPaint;
@@ -160,8 +159,7 @@ namespace ONKOS.UI
             _pnlBellBtn = new Panel
             {
                 Size = new Size(34, 34),
-                Location = new Point(Width - 94, 17),
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                Location = new Point(Math.Max(80, ClientSize.Width - 92), 17),
                 Cursor = Cursors.Hand
             };
             _pnlBellBtn.Paint += OnBellPaint;
@@ -224,7 +222,7 @@ namespace ONKOS.UI
             ThemeManager.ConfigureSmoothButton(_btnAddMoreBar, _palette, ButtonVariant.Secondary, 10);
             _btnAddMoreBar.Click += (s, e) => PickFilesDialog();
 
-            var pnlFilesHeader = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 6, 0, 0) };
+            var pnlFilesHeader = new Panel { Dock = DockStyle.Top, Height = 26, Padding = new Padding(0, 6, 0, 0) };
             var lblForSend = new Label
             {
                 Text = "Para enviar",
@@ -246,7 +244,7 @@ namespace ONKOS.UI
             _pnlFilesList = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 196,
+                Height = 148,
                 AutoScroll = true,
                 BackColor = _palette.WindowBg
             };
@@ -265,9 +263,10 @@ namespace ONKOS.UI
             _pnlAreaChips = new FlowLayoutPanel
             {
                 Dock = DockStyle.Top,
-                Height = 36,
+                Height = 34,
                 WrapContents = false,
-                AutoScroll = true,
+                AutoScroll = false,
+                Padding = new Padding(0, 2, 0, 2),
                 BackColor = _palette.WindowBg
             };
 
@@ -416,8 +415,7 @@ namespace ONKOS.UI
             {
                 Text = UiResources.SendBaseText,
                 Size = new Size(192, 40),
-                Location = new Point(Width - 210, 12),
-                Anchor = AnchorStyles.Right | AnchorStyles.Bottom,
+                Location = new Point(Math.Max(140, ClientSize.Width - 210), 12),
                 Enabled = false
             };
             ThemeManager.ConfigureSmoothButton(_btnSendPill, _palette, ButtonVariant.Primary, 20);
@@ -461,6 +459,7 @@ namespace ONKOS.UI
             KeyDown += OnMainFormKeyDown;
             DragEnter += OnDragEnter;
             DragDrop += OnDragDrop;
+            Resize += (s, e) => LayoutChromeControls();
             Load += OnMainFormLoad;
             FormClosed += OnMainFormClosed;
 
@@ -470,8 +469,56 @@ namespace ONKOS.UI
             Controls.Add(_pnlFooter);
             Controls.Add(_pnlHeader);
 
+            LayoutChromeControls();
             SyncVisualState();
             LayoutDropZoneControls();
+        }
+
+        private void LayoutChromeControls()
+        {
+            int w = ClientSize.Width;
+            if (_pnlAvatarBtn != null)
+                _pnlAvatarBtn.Location = new Point(Math.Max(120, w - 52), 17);
+            if (_pnlBellBtn != null)
+                _pnlBellBtn.Location = new Point(Math.Max(80, w - 92), 17);
+            if (_btnSendPill != null)
+            {
+                int pillW = Math.Max(110, Math.Min(215, w - 165));
+                _btnSendPill.Size = new Size(pillW, 40);
+                _btnSendPill.Location = new Point(Math.Max(140, w - pillW - 18), 12);
+            }
+        }
+
+        private List<PeerInfo> GetCombinedPeers()
+        {
+            var result = new List<PeerInfo>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (PeerInfo p in _discovery.GetPeers())
+            {
+                if (p == null) continue;
+                string k = PeerContactsStore.BuildContactKey(p);
+                if (seen.Add(k))
+                    result.Add(p);
+            }
+
+            foreach (AddressBookEntry entry in AddressBookStore.LoadAll())
+            {
+                if (entry == null || string.IsNullOrWhiteSpace(entry.IPv4)) continue;
+                var p = new PeerInfo
+                {
+                    FullName = string.IsNullOrWhiteSpace(entry.DisplayName) ? ("Equipo " + entry.IPv4) : entry.DisplayName,
+                    Area = string.IsNullOrWhiteSpace(entry.Area) ? (entry.GroupName ?? string.Empty) : entry.Area,
+                    IPv4 = entry.IPv4.Trim(),
+                    MachineName = entry.IPv4.Trim(),
+                    LastSeenUtc = DateTime.UtcNow
+                };
+                string k = PeerContactsStore.BuildContactKey(p);
+                if (seen.Add(k))
+                    result.Add(p);
+            }
+
+            return result;
         }
 
         private static string BuildJobKey(TransferJob job)
@@ -937,21 +984,28 @@ namespace ONKOS.UI
             _pnlAreaChips.Controls.Clear();
 
             var areas = new List<string> { "Todos" };
-            foreach (string g in AddressBookStore.GetGroupsAndAreas(_discovery.GetPeers()))
+            foreach (string g in AddressBookStore.GetGroupsAndAreas(GetCombinedPeers()))
             {
                 if (!areas.Any(a => string.Equals(a, g, StringComparison.OrdinalIgnoreCase)))
                     areas.Add(g);
             }
 
+            int availW = Math.Max(160, _pnlAreaChips.ClientSize.Width - 38);
+            int usedW = 0;
+
             foreach (string area in areas)
             {
                 bool active = string.Equals(_activeAreaFilter, area, StringComparison.OrdinalIgnoreCase);
+                int chipW = Math.Max(54, Math.Min(120, TextRenderer.MeasureText(area, ThemeManager.SecondaryFont).Width + 20));
+                if (usedW + chipW + 6 > availW && _pnlAreaChips.Controls.Count > 0)
+                    break;
+
                 var chip = new Button
                 {
                     Text = area,
                     Height = 28,
-                    Width = Math.Max(56, TextRenderer.MeasureText(area, ThemeManager.SecondaryFont).Width + 24),
-                    Margin = new Padding(0, 2, 6, 2)
+                    Width = chipW,
+                    Margin = new Padding(0, 1, 6, 1)
                 };
                 ThemeManager.ConfigureSmoothButton(chip, _palette, active ? ButtonVariant.Primary : ButtonVariant.Secondary, 14);
                 string captured = area;
@@ -962,13 +1016,14 @@ namespace ONKOS.UI
                     RebuildPeerCards();
                 };
                 _pnlAreaChips.Controls.Add(chip);
+                usedW += chipW + 6;
             }
 
             var plusChip = new Button
             {
                 Text = UiResources.AddManualPeerChip,
                 Size = new Size(30, 28),
-                Margin = new Padding(0, 2, 0, 2)
+                Margin = new Padding(0, 1, 0, 1)
             };
             ThemeManager.ConfigureSmoothButton(plusChip, _palette, ButtonVariant.Secondary, 14);
             plusChip.Click += (s, e) => AddManualPeer();
@@ -979,7 +1034,7 @@ namespace ONKOS.UI
 
         private void RefreshPeersAndAreas()
         {
-            List<PeerInfo> allPeers = _discovery.GetPeers();
+            List<PeerInfo> allPeers = GetCombinedPeers();
             _txtPeerSearch.Visible = allPeers.Count > 8;
             if (!_isSendingMode && _selectedPaths.Count > 0)
             {
@@ -994,7 +1049,7 @@ namespace ONKOS.UI
             _pnlPeersList.Controls.Clear();
 
             string query = (_txtPeerSearch.Text ?? string.Empty).Trim();
-            List<PeerInfo> peers = _discovery.GetPeers()
+            List<PeerInfo> peers = GetCombinedPeers()
                 .Where(p => string.Equals(_activeAreaFilter, "Todos", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(p.Area, _activeAreaFilter, StringComparison.OrdinalIgnoreCase))
                 .Where(p => string.IsNullOrEmpty(query) ||
@@ -1006,6 +1061,41 @@ namespace ONKOS.UI
             int cardWidth = Math.Max(220, _pnlPeersList.ClientSize.Width - 6);
             int cardHeight = 54;
             int gap = 8;
+
+            if (peers.Count == 0)
+            {
+                var emptyCard = new Panel
+                {
+                    Width = cardWidth,
+                    Height = 54,
+                    Location = new Point(2, 0),
+                    BackColor = _palette.SurfaceBg,
+                    Cursor = Cursors.Hand
+                };
+                emptyCard.Click += (s, e) => AddManualPeer();
+                emptyCard.Paint += (s, e) =>
+                {
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    var r = new RectangleF(0.5F, 0.5F, emptyCard.Width - 1F, emptyCard.Height - 1F);
+                    using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
+                    using (var b = new SolidBrush(emptyCard.BackColor))
+                    using (var p = new Pen(_palette.BorderSoft, 1F))
+                    {
+                        e.Graphics.FillPath(b, gp);
+                        e.Graphics.DrawPath(p, gp);
+                    }
+                    TextRenderer.DrawText(
+                        e.Graphics,
+                        "Sin equipos en red · Pulsa ＋ para agregar IP",
+                        ThemeManager.SecondaryFont,
+                        new Rectangle(14, 0, emptyCard.Width - 28, emptyCard.Height),
+                        _palette.TextSecondary,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                };
+                _pnlPeersList.Controls.Add(emptyCard);
+                _pnlPeersList.ResumeLayout();
+                return;
+            }
 
             for (int i = 0; i < peers.Count; i++)
             {
@@ -1469,7 +1559,7 @@ namespace ONKOS.UI
                 return;
             }
 
-            List<PeerInfo> targets = _discovery.GetPeers()
+            List<PeerInfo> targets = GetCombinedPeers()
                 .Where(p => _selectedPeerKeys.Contains(PeerContactsStore.BuildContactKey(p)))
                 .ToList();
 
@@ -1574,6 +1664,7 @@ namespace ONKOS.UI
             ThemeManager.ConfigureSmoothButton(_btnAddMoreBar, _palette, ButtonVariant.Secondary, 10);
             ThemeManager.ConfigureSmoothButton(_btnNewReceivedChip, _palette, ButtonVariant.Secondary, 15);
             ThemeManager.ConfigureSmoothButton(_btnSendPill, _palette, ButtonVariant.Primary, 20);
+            LayoutChromeControls();
             SyncVisualState();
             Invalidate(true);
         }
