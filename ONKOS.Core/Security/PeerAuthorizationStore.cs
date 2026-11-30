@@ -57,13 +57,11 @@ namespace ONKOS.Core.Security
             if (string.IsNullOrWhiteSpace(fingerprint))
                 return string.Empty;
 
-            string cleaned = new string(fingerprint
+            return new string(fingerprint
                 .Trim()
                 .ToUpperInvariant()
                 .Where(c => Uri.IsHexDigit(c))
                 .ToArray());
-
-            return cleaned;
         }
 
         public static string BuildTargetKey(string ipOrHost, string displayName)
@@ -127,9 +125,7 @@ namespace ONKOS.Core.Security
                 AuthorizedPeerRecord existing = list.FirstOrDefault(r =>
                     string.Equals(r.FingerprintSha256, norm, StringComparison.OrdinalIgnoreCase));
 
-                bool autoAccept = false;
-                try { autoAccept = ReceiverPolicyStore.GetAutoAcceptEnabled(); }
-                catch { autoAccept = false; }
+                bool autoAccept = TryReadAutoAcceptSetting();
 
                 if (existing != null)
                 {
@@ -268,6 +264,43 @@ namespace ONKOS.Core.Security
             }
         }
 
+        private static bool TryReadAutoAcceptSetting()
+        {
+            try
+            {
+                var settings = AppSettingsStore.Load();
+                if (settings == null)
+                    return false;
+
+                var prop = settings.GetType().GetProperty("AutoAcceptUnknownPeers")
+                    ?? settings.GetType().GetProperty("AutoAcceptPeers")
+                    ?? settings.GetType().GetProperty("AutoAccept");
+
+                if (prop != null && prop.PropertyType == typeof(bool))
+                    return (bool)prop.GetValue(settings, null);
+            }
+            catch
+            {
+            }
+
+            return false;
+        }
+
+        private static void WriteAtomicFile(string targetPath, byte[] bytes)
+        {
+            Directory.CreateDirectory(DeviceIdentityStore.SecurityDirectory);
+            string tmpPath = targetPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllBytes(tmpPath, bytes ?? Array.Empty<byte>());
+
+            if (File.Exists(targetPath))
+            {
+                try { File.Delete(targetPath); }
+                catch { }
+            }
+
+            File.Move(tmpPath, targetPath);
+        }
+
         private static List<AuthorizedPeerRecord> LoadAllUnlocked()
         {
             var result = new List<AuthorizedPeerRecord>();
@@ -332,7 +365,6 @@ namespace ONKOS.Core.Security
 
         private static void SaveAllUnlocked(List<AuthorizedPeerRecord> records)
         {
-            Directory.CreateDirectory(DeviceIdentityStore.SecurityDirectory);
             var sb = new StringBuilder();
             foreach (AuthorizedPeerRecord r in records)
             {
@@ -354,7 +386,7 @@ namespace ONKOS.Core.Security
 
             byte[] plain = Encoding.UTF8.GetBytes(sb.ToString());
             byte[] protectedBytes = ProtectPayload(plain);
-            AtomicFileStore.WriteBytesAtomic(AuthorizedPeersPath, protectedBytes);
+            WriteAtomicFile(AuthorizedPeersPath, protectedBytes);
         }
 
         private static List<KnownTargetRecord> LoadKnownTargetsUnlocked()
@@ -414,7 +446,6 @@ namespace ONKOS.Core.Security
 
         private static void SaveKnownTargetsUnlocked(List<KnownTargetRecord> targets)
         {
-            Directory.CreateDirectory(DeviceIdentityStore.SecurityDirectory);
             var sb = new StringBuilder();
             foreach (KnownTargetRecord t in targets)
             {
@@ -432,7 +463,7 @@ namespace ONKOS.Core.Security
 
             byte[] plain = Encoding.UTF8.GetBytes(sb.ToString());
             byte[] protectedBytes = ProtectPayload(plain);
-            AtomicFileStore.WriteBytesAtomic(KnownTargetsPath, protectedBytes);
+            WriteAtomicFile(KnownTargetsPath, protectedBytes);
         }
 
         private static byte[] ProtectPayload(byte[] plain)
