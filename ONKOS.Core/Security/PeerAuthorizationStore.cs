@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using ONKOS.Core.Logging;
@@ -266,21 +267,45 @@ namespace ONKOS.Core.Security
 
         private static bool TryReadAutoAcceptSetting()
         {
-            try
-            {
-                var settings = AppSettingsStore.Load();
-                if (settings == null)
-                    return false;
+            Type[] storeTypes = new[] { typeof(ReceiverPolicyStore), typeof(AppSettingsStore) };
+            string[] staticMethods = new[] { "GetAutoAcceptEnabled", "IsAutoAcceptEnabled", "Load", "Get", "Read", "Current" };
+            string[] boolNames = new[] { "AutoAcceptUnknownPeers", "AutoAcceptPeers", "AutoAccept", "AllowUnknownPeers" };
 
-                var prop = settings.GetType().GetProperty("AutoAcceptUnknownPeers")
-                    ?? settings.GetType().GetProperty("AutoAcceptPeers")
-                    ?? settings.GetType().GetProperty("AutoAccept");
-
-                if (prop != null && prop.PropertyType == typeof(bool))
-                    return (bool)prop.GetValue(settings, null);
-            }
-            catch
+            foreach (Type storeType in storeTypes)
             {
+                try
+                {
+                    foreach (string propName in boolNames)
+                    {
+                        PropertyInfo sp = storeType.GetProperty(propName, BindingFlags.Public | BindingFlags.Static);
+                        if (sp != null && sp.PropertyType == typeof(bool))
+                            return (bool)sp.GetValue(null, null);
+                    }
+
+                    foreach (string methodName in staticMethods)
+                    {
+                        MethodInfo m = storeType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
+                        if (m == null)
+                            continue;
+
+                        object obj = m.Invoke(null, null);
+                        if (obj is bool b)
+                            return b;
+
+                        if (obj != null)
+                        {
+                            foreach (string propName in boolNames)
+                            {
+                                PropertyInfo p = obj.GetType().GetProperty(propName, BindingFlags.Public | BindingFlags.Instance);
+                                if (p != null && p.PropertyType == typeof(bool))
+                                    return (bool)p.GetValue(obj, null);
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                }
             }
 
             return false;
