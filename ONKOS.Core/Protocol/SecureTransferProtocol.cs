@@ -333,5 +333,3 @@ namespace ONKOS.Core.Protocol
         }
     }
 }
-
-¿Te compiló sin errores este archivo o necesitabas el código completo de algún otro archivo de `ONKOS.Core` o `ONKOS.Service`?
