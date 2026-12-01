@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -181,6 +182,8 @@ namespace ONKOS.Core.Transfers
 
         private readonly SemaphoreSlim _workerSignal = new SemaphoreSlim(0);
         private readonly object _lifecycleSync = new object();
+        private readonly object _batchEventSync = new object();
+        private readonly List<Delegate> _batchCompletedHandlers = new List<Delegate>();
         private CancellationTokenSource _lifecycleCts;
         private Task _workerTask;
         private readonly TransferLimits _limits;
@@ -194,7 +197,26 @@ namespace ONKOS.Core.Transfers
         public event Action<TransferQueueJob> JobUpdated;
         public event Action<TransferJob> TransferUpdated;
         public event Action QueueChanged;
-        public event Action BatchCompleted;
+
+        public event Action<IReadOnlyList<TransferJob>> BatchCompleted
+        {
+            add
+            {
+                lock (_batchEventSync)
+                {
+                    if (value != null && !_batchCompletedHandlers.Contains(value))
+                        _batchCompletedHandlers.Add(value);
+                }
+            }
+            remove
+            {
+                lock (_batchEventSync)
+                {
+                    if (value != null)
+                        _batchCompletedHandlers.Remove(value);
+                }
+            }
+        }
 
         public TransferQueueManager(int port = 5050, int maxRetries = 3, TransferLimits limits = null)
         {
@@ -598,8 +620,7 @@ namespace ONKOS.Core.Transfers
 
                 if (!_jobs.Values.Any(j => j.State == QueueJobState.Queued || j.State == QueueJobState.Sending || j.State == QueueJobState.Preparing))
                 {
-                    try { BatchCompleted?.Invoke(); }
-                    catch { }
+                    NotifyBatchCompletedSafe(GetAllJobs());
                 }
             }
         }
@@ -1033,6 +1054,30 @@ namespace ONKOS.Core.Transfers
         {
             try { QueueChanged?.Invoke(); }
             catch { }
+        }
+
+        private void NotifyBatchCompletedSafe(List<TransferJob> snapshot)
+        {
+            List<Delegate> handlers;
+            lock (_batchEventSync)
+            {
+                handlers = _batchCompletedHandlers.ToList();
+            }
+
+            foreach (Delegate h in handlers)
+            {
+                try
+                {
+                    var parameters = h.Method.GetParameters();
+                    if (parameters.Length == 0)
+                        h.DynamicInvoke();
+                    else if (parameters.Length == 1)
+                        h.DynamicInvoke(snapshot);
+                    else if (parameters.Length == 2)
+                        h.DynamicInvoke(this, EventArgs.Empty);
+                }
+                catch { }
+            }
         }
 
         public void Dispose()
