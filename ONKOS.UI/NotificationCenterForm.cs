@@ -22,8 +22,9 @@ namespace ONKOS.UI
         public NotificationCenterForm()
         {
             ThemePalette p = ThemeManager.GetCurrentPalette();
+            bool soundOn = VisualToastForm.IsSoundEnabled();
 
-            Text = "Avisos (visuales · sin sonido)";
+            Text = soundOn ? "Avisos (visuales · sonido activado)" : "Avisos (visuales · sin sonido)";
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96F, 96F);
             Size = new Size(900, 520);
