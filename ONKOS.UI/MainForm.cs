@@ -48,6 +48,7 @@ namespace ONKOS.UI
         private readonly NotifyIcon _trayIcon;
         private readonly ContextMenuStrip _trayMenu;
         private readonly ContextMenuStrip _avatarMenu;
+        private readonly Action<IReadOnlyList<TransferJob>> _batchCompletedHandler;
 
         private PeerInfo _localProfile;
         private ThemePalette _palette;
@@ -78,10 +79,12 @@ namespace ONKOS.UI
         private readonly Panel _pnlEmptyState;
         private readonly DoubleBufferedPanel _pnlDropZone;
         private readonly LinkLabel _lnkChooseFolder;
+        private readonly LinkLabel _lnkEmptyViewQueue;
 
         // Estado 2: Con archivos y destinatarios
         private readonly Panel _pnlComposeState;
         private readonly Button _btnAddMoreBar;
+        private readonly LinkLabel _lnkComposeViewQueue;
         private readonly Label _lblFilesSummary;
         private readonly ModernScrollContainer _scrollFiles;
         private readonly FlowLayoutPanel _pnlAreaChips;
@@ -110,6 +113,7 @@ namespace ONKOS.UI
             _localProfile = profile;
             _queue.SetLocalProfile(_localProfile);
             _palette = ThemeManager.GetCurrentPalette();
+            _batchCompletedHandler = OnQueueBatchCompleted;
 
             Text = UiResources.AppTitle;
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -178,18 +182,34 @@ namespace ONKOS.UI
             {
                 Size = new Size(34, 34),
                 Location = new Point(Math.Max(120, ClientSize.Width - 52), 17),
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                TabStop = true
             };
             _pnlAvatarBtn.Paint += OnAvatarPaint;
+            _pnlAvatarBtn.GotFocus += (s, e) => _pnlAvatarBtn.Invalidate();
+            _pnlAvatarBtn.LostFocus += (s, e) => _pnlAvatarBtn.Invalidate();
+            _pnlAvatarBtn.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+                    _avatarMenu.Show(_pnlAvatarBtn, new Point(0, _pnlAvatarBtn.Height + 6));
+            };
             _pnlAvatarBtn.Click += (s, e) => _avatarMenu.Show(_pnlAvatarBtn, new Point(0, _pnlAvatarBtn.Height + 6));
 
             _pnlBellBtn = new DoubleBufferedPanel
             {
                 Size = new Size(34, 34),
                 Location = new Point(Math.Max(80, ClientSize.Width - 92), 17),
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                TabStop = true
             };
             _pnlBellBtn.Paint += OnBellPaint;
+            _pnlBellBtn.GotFocus += (s, e) => _pnlBellBtn.Invalidate();
+            _pnlBellBtn.LostFocus += (s, e) => _pnlBellBtn.Invalidate();
+            _pnlBellBtn.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+                    OpenActivityWindow("Alertas");
+            };
             _pnlBellBtn.Click += (s, e) => OpenActivityWindow("Alertas");
 
             _pnlHeader.Controls.AddRange(new Control[] { _lblUserName, _lblUserArea, _pnlBellBtn, _pnlAvatarBtn });
@@ -206,9 +226,17 @@ namespace ONKOS.UI
             {
                 Dock = DockStyle.Fill,
                 BackColor = _palette.SurfaceBg,
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                TabStop = true
             };
             _pnlDropZone.Paint += OnDropZonePaint;
+            _pnlDropZone.GotFocus += (s, e) => _pnlDropZone.Invalidate();
+            _pnlDropZone.LostFocus += (s, e) => _pnlDropZone.Invalidate();
+            _pnlDropZone.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+                    PickFilesDialog();
+            };
             _pnlDropZone.Click += (s, e) => PickFilesDialog();
             _pnlDropZone.DragEnter += OnDragEnter;
             _pnlDropZone.DragOver += OnDragOver;
@@ -227,7 +255,23 @@ namespace ONKOS.UI
                 BackColor = _palette.SurfaceBg
             };
             _lnkChooseFolder.Click += (s, e) => PickFolderDialog();
+
+            _lnkEmptyViewQueue = new LinkLabel
+            {
+                Text = "Ver cola de envíos",
+                Font = ThemeManager.SecondaryFont,
+                LinkColor = _palette.AccentStart,
+                ActiveLinkColor = _palette.AccentEnd,
+                VisitedLinkColor = _palette.AccentStart,
+                LinkBehavior = LinkBehavior.HoverUnderline,
+                AutoSize = true,
+                BackColor = _palette.SurfaceBg,
+                Visible = false
+            };
+            _lnkEmptyViewQueue.Click += (s, e) => EnterSendingView();
+
             _pnlDropZone.Controls.Add(_lnkChooseFolder);
+            _pnlDropZone.Controls.Add(_lnkEmptyViewQueue);
             _pnlDropZone.Resize += (s, e) => LayoutDropZoneControls();
             _pnlEmptyState.Controls.Add(_pnlDropZone);
 
@@ -240,14 +284,40 @@ namespace ONKOS.UI
                 Visible = false
             };
 
+            var pnlTopComposeActions = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 36,
+                BackColor = _palette.WindowBg
+            };
+
             _btnAddMoreBar = new Button
             {
                 Text = UiResources.AddMoreFilesText,
-                Dock = DockStyle.Top,
-                Height = 36
+                Dock = DockStyle.Fill,
+                Height = 36,
+                TabStop = true
             };
             ThemeManager.ConfigureSmoothButton(_btnAddMoreBar, _palette, ButtonVariant.Secondary, 10);
             _btnAddMoreBar.Click += (s, e) => PickFilesDialog();
+
+            _lnkComposeViewQueue = new LinkLabel
+            {
+                Text = "Ver cola",
+                Font = ThemeManager.SecondaryFont,
+                LinkColor = _palette.AccentStart,
+                ActiveLinkColor = _palette.AccentEnd,
+                VisitedLinkColor = _palette.AccentStart,
+                LinkBehavior = LinkBehavior.HoverUnderline,
+                Dock = DockStyle.Right,
+                Padding = new Padding(10, 10, 2, 0),
+                AutoSize = true,
+                Visible = false
+            };
+            _lnkComposeViewQueue.Click += (s, e) => EnterSendingView();
+
+            pnlTopComposeActions.Controls.Add(_btnAddMoreBar);
+            pnlTopComposeActions.Controls.Add(_lnkComposeViewQueue);
 
             var pnlFilesHeader = new Panel { Dock = DockStyle.Top, Height = 26, Padding = new Padding(0, 6, 0, 0) };
             var lblForSend = new Label
@@ -320,7 +390,8 @@ namespace ONKOS.UI
                 BackColor = _palette.SurfaceBg,
                 ForeColor = _palette.TextPrimary,
                 BorderStyle = BorderStyle.None,
-                Font = ThemeManager.BodyFont
+                Font = ThemeManager.BodyFont,
+                TabStop = true
             };
             _lblSearchPlaceholder = new Label
             {
@@ -375,7 +446,7 @@ namespace ONKOS.UI
             _pnlComposeState.Controls.Add(lblSendTo);
             _pnlComposeState.Controls.Add(_scrollFiles);
             _pnlComposeState.Controls.Add(pnlFilesHeader);
-            _pnlComposeState.Controls.Add(_btnAddMoreBar);
+            _pnlComposeState.Controls.Add(pnlTopComposeActions);
 
             // Estado 3: Enviando / Cola
             _pnlSendingState = new Panel
@@ -403,7 +474,7 @@ namespace ONKOS.UI
             };
             _lnkEditBatch = new LinkLabel
             {
-                Text = "Editar",
+                Text = "Nuevo envío",
                 Font = ThemeManager.SecondaryFont,
                 LinkColor = _palette.AccentStart,
                 ActiveLinkColor = _palette.AccentEnd,
@@ -412,13 +483,13 @@ namespace ONKOS.UI
                 Dock = DockStyle.Right,
                 AutoSize = true
             };
-            _lnkEditBatch.Click += (s, e) => ExitSendingViewToEdit();
+            _lnkEditBatch.Click += (s, e) => ExitSendingViewToNewSend();
             pnlBatchBanner.Controls.AddRange(new Control[] { _lblSendSummary, _lnkEditBatch });
 
             var pnlSendingHeader = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 8, 0, 0) };
             var lblSendingLabel = new Label
             {
-                Text = "Enviando",
+                Text = "Cola de envío",
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
                 Dock = DockStyle.Left,
@@ -462,7 +533,7 @@ namespace ONKOS.UI
             };
             _pnlLockBadge.Paint += (s, e) => LineIcons.DrawIcon(e.Graphics, LineIconKind.Lock, new Rectangle(1, 1, 16, 16), _palette.TextSecondary, 1.5F);
             var tip = new ToolTip();
-            tip.SetToolTip(_pnlLockBadge, "Conexión cifrada TLS 1.2+");
+            tip.SetToolTip(_pnlLockBadge, "Conexión cifrada TLS 1.2");
 
             _pnlServiceDot = new DoubleBufferedPanel
             {
@@ -485,7 +556,8 @@ namespace ONKOS.UI
                 Text = string.Empty,
                 Size = new Size(88, 30),
                 Location = new Point(140, 17),
-                Visible = false
+                Visible = false,
+                TabStop = true
             };
             ThemeManager.ConfigureSmoothButton(_btnNewReceivedChip, _palette, ButtonVariant.Secondary, 15);
             _btnNewReceivedChip.Click += (s, e) => OpenActivityWindow("Recibidos");
@@ -495,7 +567,8 @@ namespace ONKOS.UI
                 Text = UiResources.SendBaseText,
                 Size = new Size(188, 40),
                 Location = new Point(Math.Max(234, ClientSize.Width - 206), 12),
-                Enabled = false
+                Enabled = false,
+                TabStop = true
             };
             ThemeManager.ConfigureSmoothButton(_btnSendPill, _palette, ButtonVariant.Primary, 20);
             _btnSendPill.Click += BtnSendPill_Click;
@@ -534,10 +607,11 @@ namespace ONKOS.UI
             _discovery.PeersUpdated += OnDiscoveryPeersUpdated;
             PeerAuthorizationStore.PendingRequestReceived += OnPendingAuthorizationReceived;
             _queue.QueueChanged += OnQueueChanged;
-            _queue.BatchCompleted += OnQueueBatchCompleted;
+            _queue.BatchCompleted += _batchCompletedHandler;
 
             KeyDown += OnMainFormKeyDown;
             DragEnter += OnDragEnter;
+            DragOver += OnDragOver;
             DragDrop += OnDragDrop;
             Resize += (s, e) => LayoutChromeControls();
             Load += OnMainFormLoad;
@@ -649,6 +723,8 @@ namespace ONKOS.UI
         {
             if (job == null)
                 return string.Empty;
+            if (!string.IsNullOrWhiteSpace(job.JobId))
+                return job.JobId;
             return (job.ItemName ?? string.Empty) + "|" + (job.TargetLabel ?? string.Empty);
         }
 
@@ -684,6 +760,13 @@ namespace ONKOS.UI
         private void OnBellPaint(object sender, PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            if (_pnlBellBtn.Focused)
+            {
+                using (var focusPen = new Pen(_palette.AccentStart, 1.5F))
+                {
+                    e.Graphics.DrawEllipse(focusPen, 1, 1, 31, 31);
+                }
+            }
             LineIcons.DrawIcon(e.Graphics, LineIconKind.Bell, new Rectangle(5, 5, 24, 24), _palette.TextPrimary, 1.7F);
             if (_hasUnreadNotifications)
             {
@@ -699,7 +782,7 @@ namespace ONKOS.UI
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             var rect = new RectangleF(1, 1, 32, 32);
             using (var brush = new SolidBrush(_palette.ElevatedSurfaceBg))
-            using (var pen = new Pen(_palette.BorderSoft, 1F))
+            using (var pen = new Pen(_pnlAvatarBtn.Focused ? _palette.AccentStart : _palette.BorderSoft, _pnlAvatarBtn.Focused ? 1.5F : 1F))
             {
                 e.Graphics.FillEllipse(brush, rect);
                 e.Graphics.DrawEllipse(pen, rect);
@@ -735,8 +818,8 @@ namespace ONKOS.UI
                 {
                     e.Graphics.FillPath(bg, path);
                 }
-                Color borderColor = _isDragHovering ? _palette.AccentStart : _palette.BorderSoft;
-                using (var pen = new Pen(borderColor, _isDragHovering ? 1.8F : 1.2F))
+                Color borderColor = (_isDragHovering || _pnlDropZone.Focused) ? _palette.AccentStart : _palette.BorderSoft;
+                using (var pen = new Pen(borderColor, (_isDragHovering || _pnlDropZone.Focused) ? 1.8F : 1.2F))
                 {
                     pen.DashStyle = DashStyle.Dash;
                     pen.DashPattern = new float[] { 5F, 4F };
@@ -784,6 +867,8 @@ namespace ONKOS.UI
             int cx = _pnlDropZone.Width / 2;
             int cy = _pnlDropZone.Height / 2;
             _lnkChooseFolder.Location = new Point(cx - (_lnkChooseFolder.Width / 2) + 52, cy + 17);
+            if (_lnkEmptyViewQueue != null)
+                _lnkEmptyViewQueue.Location = new Point(cx - (_lnkEmptyViewQueue.Width / 2), cy + 52);
         }
 
         private void OnMainFormKeyDown(object sender, KeyEventArgs e)
@@ -833,6 +918,11 @@ namespace ONKOS.UI
             _queue.EnsureStarted();
             _discovery.Start(_localProfile);
             RefreshPeersAndAreas();
+
+            List<NotificationRecord> existingUnread = NotificationCenterStore.GetAll(onlyUnread: true);
+            if (existingUnread.Count > 0 && existingUnread[0] != null)
+                _lastShownNotificationId = existingUnread[0].Id;
+
             RefreshActivityBadge(showToastForNew: false);
             _fadeTimer.Start();
             _liveSyncTimer.Start();
@@ -856,7 +946,7 @@ namespace ONKOS.UI
             _discovery.PeersUpdated -= OnDiscoveryPeersUpdated;
             PeerAuthorizationStore.PendingRequestReceived -= OnPendingAuthorizationReceived;
             _queue.QueueChanged -= OnQueueChanged;
-            _queue.BatchCompleted -= OnQueueBatchCompleted;
+            _queue.BatchCompleted -= _batchCompletedHandler;
 
             _discovery.Dispose();
             _queue.Dispose();
@@ -976,35 +1066,61 @@ namespace ONKOS.UI
 
         private void OnQueueChangedUi()
         {
+            bool hasQueueItems = _queue.GetSnapshot().Count > 0;
+            if (_lnkEmptyViewQueue != null)
+                _lnkEmptyViewQueue.Visible = hasQueueItems;
+            if (_lnkComposeViewQueue != null)
+                _lnkComposeViewQueue.Visible = hasQueueItems;
+
             if (_isSendingMode)
                 SyncQueueCards(forceRebuild: false);
             UpdateSendPillAppearance();
         }
 
-        private void OnQueueBatchCompleted(List<TransferJob> snapshot)
+        private void OnQueueBatchCompleted(IReadOnlyList<TransferJob> snapshot)
         {
             if (IsDisposed || Disposing || snapshot == null || snapshot.Count == 0)
                 return;
 
             int ok = snapshot.Count(j => j.State == QueueJobState.Completed);
-            int fail = snapshot.Count(j => j.State == QueueJobState.Failed || j.State == QueueJobState.Cancelled);
+            int fail = snapshot.Count(j => j.State == QueueJobState.Failed || j.State == QueueJobState.Cancelled || j.State == QueueJobState.WaitingApproval);
 
             NotificationCenterStore.PublishGrouped(
                 fail > 0 ? NotificationCategory.Error : NotificationCategory.Sent,
                 "batch-summary",
-                fail > 0 ? "Envío con incidencias" : "Envío completado",
+                fail > 0 ? "Envío con pendientes" : "Envío completado",
                 $"{ok} enviados · {fail} pendientes",
                 string.Empty);
 
             if (InvokeRequired)
             {
-                try { BeginInvoke(new Action(() => { SyncQueueCards(forceRebuild: true); UpdateSendPillAppearance(); RefreshActivityBadge(showToastForNew: true); })); }
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        SyncQueueCards(forceRebuild: true);
+                        UpdateSendPillAppearance();
+                        RefreshActivityBadge(showToastForNew: true);
+                    }));
+                }
                 catch (ObjectDisposedException) { }
+            }
+            else
+            {
+                SyncQueueCards(forceRebuild: true);
+                UpdateSendPillAppearance();
+                RefreshActivityBadge(showToastForNew: true);
             }
         }
 
         private void SyncVisualState()
         {
+            bool hasQueueItems = _queue.GetSnapshot().Count > 0;
+            if (_lnkEmptyViewQueue != null)
+                _lnkEmptyViewQueue.Visible = hasQueueItems;
+            if (_lnkComposeViewQueue != null)
+                _lnkComposeViewQueue.Visible = hasQueueItems;
+
             if (_isSendingMode)
             {
                 _pnlEmptyState.Visible = false;
@@ -1032,9 +1148,15 @@ namespace ONKOS.UI
             UpdateSendPillAppearance();
         }
 
-        private void ExitSendingViewToEdit()
+        private void ExitSendingViewToNewSend()
         {
             _isSendingMode = false;
+            SyncVisualState();
+        }
+
+        private void EnterSendingView()
+        {
+            _isSendingMode = true;
             SyncVisualState();
         }
 
@@ -1089,12 +1211,17 @@ namespace ONKOS.UI
 
                 var btnRemove = new Button
                 {
-                    Text = "×",
+                    Text = string.Empty,
                     Size = new Size(26, 26),
                     Location = new Point(card.Width - 34, 13),
-                    Visible = (_hoveredFileIndex == idx)
+                    Visible = (_hoveredFileIndex == idx),
+                    TabStop = true
                 };
                 ThemeManager.ConfigureSmoothButton(btnRemove, _palette, ButtonVariant.Secondary, 13);
+                btnRemove.Paint += (s, e) =>
+                {
+                    LineIcons.DrawIcon(e.Graphics, LineIconKind.Close, new Rectangle(6, 6, 14, 14), _palette.TextPrimary, 1.6F);
+                };
                 btnRemove.Click += (s, e) => RemovePathAt(idx);
                 card.Controls.Add(btnRemove);
 
@@ -1200,7 +1327,8 @@ namespace ONKOS.UI
                     Text = area,
                     Height = 28,
                     Width = chipW,
-                    Margin = new Padding(0, 2, 6, 4)
+                    Margin = new Padding(0, 2, 6, 4),
+                    TabStop = true
                 };
                 ThemeManager.ConfigureSmoothButton(chip, _palette, active ? ButtonVariant.Primary : ButtonVariant.Secondary, 14);
                 string captured = area;
@@ -1209,10 +1337,20 @@ namespace ONKOS.UI
                     _activeAreaFilter = captured;
                     if (string.Equals(captured, "Todos", StringComparison.OrdinalIgnoreCase))
                     {
-                        foreach (PeerInfo p in _cachedPeers)
+                        List<string> onlineKeys = _cachedPeers
+                            .Where(IsPeerOnline)
+                            .Select(PeerContactsStore.BuildContactKey)
+                            .Where(k => !string.IsNullOrEmpty(k))
+                            .ToList();
+
+                        if (onlineKeys.Count > 0 && onlineKeys.All(k => _selectedPeerKeys.Contains(k)))
                         {
-                            string k = PeerContactsStore.BuildContactKey(p);
-                            if (!string.IsNullOrEmpty(k))
+                            foreach (string k in onlineKeys)
+                                _selectedPeerKeys.Remove(k);
+                        }
+                        else
+                        {
+                            foreach (string k in onlineKeys)
                                 _selectedPeerKeys.Add(k);
                         }
                     }
@@ -1227,7 +1365,8 @@ namespace ONKOS.UI
             {
                 Text = UiResources.AddManualPeerChip,
                 Size = new Size(30, 28),
-                Margin = new Padding(0, 2, 0, 4)
+                Margin = new Padding(0, 2, 0, 4),
+                TabStop = true
             };
             ThemeManager.ConfigureSmoothButton(plusChip, _palette, ButtonVariant.Secondary, 14);
             plusChip.Click += (s, e) => AddManualPeer();
@@ -1324,10 +1463,11 @@ namespace ONKOS.UI
                     Height = cardHeight,
                     Location = new Point(2, i * (cardHeight + gap)),
                     BackColor = _selectedPeerKeys.Contains(key) ? _palette.ElevatedSurfaceBg : _palette.SurfaceBg,
-                    Cursor = Cursors.Hand
+                    Cursor = Cursors.Hand,
+                    TabStop = true
                 };
 
-                card.Click += (s, e) =>
+                Action toggleSelection = () =>
                 {
                     if (_selectedPeerKeys.Contains(key))
                         _selectedPeerKeys.Remove(key);
@@ -1338,6 +1478,18 @@ namespace ONKOS.UI
                     UpdateSendPillAppearance();
                 };
 
+                card.Click += (s, e) => toggleSelection();
+                card.GotFocus += (s, e) => card.Invalidate();
+                card.LostFocus += (s, e) => card.Invalidate();
+                card.KeyDown += (s, e) =>
+                {
+                    if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+                    {
+                        e.Handled = true;
+                        toggleSelection();
+                    }
+                };
+
                 card.Paint += (s, e) =>
                 {
                     bool checkedState = _selectedPeerKeys.Contains(key);
@@ -1345,7 +1497,7 @@ namespace ONKOS.UI
                     var r = new RectangleF(0.5F, 0.5F, card.Width - 1F, card.Height - 1F);
                     using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
                     using (var b = new SolidBrush(card.BackColor))
-                    using (var p = new Pen(checkedState ? _palette.AccentStart : _palette.BorderSoft, checkedState ? 1.5F : 1F))
+                    using (var p = new Pen((checkedState || card.Focused) ? _palette.AccentStart : _palette.BorderSoft, (checkedState || card.Focused) ? 1.5F : 1F))
                     {
                         e.Graphics.FillPath(b, gp);
                         e.Graphics.DrawPath(p, gp);
@@ -1376,7 +1528,8 @@ namespace ONKOS.UI
                     {
                         e.Graphics.FillEllipse(dotB, 54, 34, 7, 7);
                     }
-                    string subPeer = $"{(string.IsNullOrWhiteSpace(peer.Area) ? "General" : peer.Area)} · {peer.IPv4}";
+                    string stateLabel = online ? "En línea" : "Sin conexión";
+                    string subPeer = $"{(string.IsNullOrWhiteSpace(peer.Area) ? "General" : peer.Area)} · {peer.IPv4} · {stateLabel}";
                     TextRenderer.DrawText(
                         e.Graphics,
                         subPeer,
@@ -1442,14 +1595,16 @@ namespace ONKOS.UI
 
             foreach (TransferJob job in jobs)
             {
-                string jobKey = BuildJobKey(job);
-                bool isFailed = job.State == QueueJobState.Failed;
-                bool isPaused = job.State == QueueJobState.Paused;
-                bool isDone = job.State == QueueJobState.Completed;
-                bool isRunning = job.State == QueueJobState.Running;
+                TransferJob capturedJob = job;
+                string jobKey = BuildJobKey(capturedJob);
+                bool isFailed = capturedJob.State == QueueJobState.Failed || capturedJob.State == QueueJobState.WaitingApproval;
+                bool isPaused = capturedJob.State == QueueJobState.Paused;
+                bool isDone = capturedJob.State == QueueJobState.Completed;
+                bool isRunning = capturedJob.State == QueueJobState.Running;
+                bool isQueued = capturedJob.State == QueueJobState.Queued;
                 bool showTechDetail = _expandedQueueErrors.ContainsKey(jobKey);
 
-                int cardHeight = isFailed ? (showTechDetail ? 116 : 86) : (isRunning ? 76 : 58);
+                int cardHeight = isFailed ? (showTechDetail ? 116 : 86) : ((isRunning || isPaused) ? 76 : 58);
 
                 Color cardBg = isFailed
                     ? (isDarkTheme ? Color.FromArgb(46, 24, 28) : Color.FromArgb(255, 244, 245))
@@ -1465,36 +1620,66 @@ namespace ONKOS.UI
 
                 var tag = new QueueCardTag
                 {
-                    Job = job,
+                    Job = capturedJob,
                     Key = jobKey
                 };
                 card.Tag = tag;
 
-                if (isRunning || isPaused)
+                if (isRunning || isPaused || isQueued)
                 {
                     var btnPause = new Button
                     {
-                        Text = isPaused ? "▶" : "||",
+                        Text = string.Empty,
                         Size = new Size(28, 24),
                         Location = new Point(card.Width - 72, 12),
-                        Visible = string.Equals(_hoveredQueueKey, jobKey, StringComparison.Ordinal)
+                        Visible = string.Equals(_hoveredQueueKey, jobKey, StringComparison.Ordinal),
+                        TabStop = true
                     };
                     ThemeManager.ConfigureSmoothButton(btnPause, _palette, ButtonVariant.Secondary, 8);
+                    btnPause.Paint += (s, e) =>
+                    {
+                        LineIconKind icon = (capturedJob.State == QueueJobState.Paused) ? LineIconKind.Play : LineIconKind.PauseIcon;
+                        LineIcons.DrawIcon(e.Graphics, icon, new Rectangle(7, 5, 14, 14), _palette.TextPrimary, 1.6F);
+                    };
                     btnPause.Click += (s, e) =>
                     {
-                        if (job.State == QueueJobState.Paused) _queue.ResumeAll();
-                        else _queue.PauseAll();
+                        if (string.IsNullOrWhiteSpace(capturedJob.JobId))
+                            return;
+
+                        if (capturedJob.State == QueueJobState.Paused)
+                            _queue.SetJobPaused(capturedJob.JobId, false);
+                        else
+                            _queue.SetJobPaused(capturedJob.JobId, true);
                     };
 
                     var btnCancel = new Button
                     {
-                        Text = "×",
+                        Text = string.Empty,
                         Size = new Size(28, 24),
                         Location = new Point(card.Width - 40, 12),
-                        Visible = string.Equals(_hoveredQueueKey, jobKey, StringComparison.Ordinal)
+                        Visible = string.Equals(_hoveredQueueKey, jobKey, StringComparison.Ordinal),
+                        TabStop = true
                     };
                     ThemeManager.ConfigureSmoothButton(btnCancel, _palette, ButtonVariant.Secondary, 8);
-                    btnCancel.Click += (s, e) => _queue.CancelAllActive();
+                    btnCancel.Paint += (s, e) =>
+                    {
+                        LineIcons.DrawIcon(e.Graphics, LineIconKind.Close, new Rectangle(7, 5, 14, 14), _palette.TextPrimary, 1.6F);
+                    };
+                    btnCancel.Click += (s, e) =>
+                    {
+                        if (string.IsNullOrWhiteSpace(capturedJob.JobId))
+                            return;
+
+                        if (ModernAlertDialog.ShowConfirm(
+                            this,
+                            "Cancelar envío",
+                            $"¿Deseas cancelar el envío de '{capturedJob.ItemName}' hacia {capturedJob.TargetLabel}?",
+                            "Sí, cancelar",
+                            "Continuar"))
+                        {
+                            _queue.CancelJob(capturedJob.JobId);
+                        }
+                    };
 
                     tag.BtnPause = btnPause;
                     tag.BtnCancel = btnCancel;
@@ -1517,7 +1702,7 @@ namespace ONKOS.UI
                     };
                 }
 
-                if (isFailed)
+                if (isFailed || capturedJob.State == QueueJobState.Cancelled)
                 {
                     var btnRetry = new Button
                     {
@@ -1527,11 +1712,18 @@ namespace ONKOS.UI
                         FlatStyle = FlatStyle.Flat,
                         BackColor = _palette.ElevatedSurfaceBg,
                         ForeColor = _palette.TextPrimary,
-                        Cursor = Cursors.Hand
+                        Cursor = Cursors.Hand,
+                        TabStop = true
                     };
                     btnRetry.FlatAppearance.BorderSize = 1;
                     btnRetry.FlatAppearance.BorderColor = _palette.BorderSoft;
-                    btnRetry.Click += (s, e) => _queue.RetryFailedJobs();
+                    btnRetry.Click += (s, e) =>
+                    {
+                        if (!string.IsNullOrWhiteSpace(capturedJob.JobId))
+                            _queue.RetryJob(capturedJob.JobId);
+                        else
+                            _queue.RetryFailedJobs();
+                    };
 
                     var lnkTech = new LinkLabel
                     {
@@ -1550,7 +1742,7 @@ namespace ONKOS.UI
                         if (_expandedQueueErrors.ContainsKey(jobKey))
                             _expandedQueueErrors.Remove(jobKey);
                         else
-                            _expandedQueueErrors[jobKey] = job.ErrorMessage ?? string.Empty;
+                            _expandedQueueErrors[jobKey] = capturedJob.ErrorMessage ?? string.Empty;
                         SyncQueueCards(forceRebuild: true);
                     };
 
@@ -1562,8 +1754,9 @@ namespace ONKOS.UI
                 card.Paint += (s, e) =>
                 {
                     var curTag = card.Tag as QueueCardTag;
-                    TransferJob curJob = curTag != null && curTag.Job != null ? curTag.Job : job;
-                    bool curFailed = curJob.State == QueueJobState.Failed;
+                    TransferJob curJob = curTag != null && curTag.Job != null ? curTag.Job : capturedJob;
+                    bool curApproval = curJob.State == QueueJobState.WaitingApproval;
+                    bool curFailed = curJob.State == QueueJobState.Failed || curApproval;
                     bool curPaused = curJob.State == QueueJobState.Paused;
                     bool curDone = curJob.State == QueueJobState.Completed;
                     bool curRunning = curJob.State == QueueJobState.Running;
@@ -1573,7 +1766,7 @@ namespace ONKOS.UI
                     var r = new RectangleF(0.5F, 0.5F, card.Width - 1F, card.Height - 1F);
                     using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
                     using (var bg = new SolidBrush(card.BackColor))
-                    using (var border = new Pen(curFailed ? _palette.StatusError : _palette.BorderSoft, 1F))
+                    using (var border = new Pen(curApproval ? _palette.StatusWarning : (curFailed ? _palette.StatusError : _palette.BorderSoft), 1F))
                     {
                         e.Graphics.FillPath(bg, gp);
                         e.Graphics.DrawPath(border, gp);
@@ -1584,7 +1777,7 @@ namespace ONKOS.UI
                         : (curPaused ? LineIconKind.PauseIcon : (curFailed ? LineIconKind.ErrorCircle : LineIcons.DetectFileKind(curJob.ItemName)));
                     Color stColor = curDone
                         ? _palette.StatusSuccess
-                        : (curPaused ? _palette.StatusWarning : (curFailed ? _palette.StatusError : _palette.AccentStart));
+                        : ((curPaused || curApproval) ? _palette.StatusWarning : (curFailed ? _palette.StatusError : _palette.AccentStart));
                     LineIcons.DrawIcon(e.Graphics, stIcon, new Rectangle(12, 14, 22, 22), stColor, 1.7F);
 
                     int titleRightMargin = curFailed ? 114 : 96;
@@ -1683,7 +1876,7 @@ namespace ONKOS.UI
                             friendly,
                             ThemeManager.SecondaryFont,
                             new Rectangle(14, 55, msgWidth, 22),
-                            _palette.StatusError,
+                            curApproval ? _palette.StatusWarning : _palette.StatusError,
                             TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
                         if (curTech)
@@ -1784,17 +1977,28 @@ namespace ONKOS.UI
         {
             try
             {
+                int added = 0;
                 foreach (string p in paths)
                 {
                     if (string.IsNullOrWhiteSpace(p)) continue;
                     if (!File.Exists(p) && !Directory.Exists(p)) continue;
                     if (!_selectedPaths.Any(x => string.Equals(x, p, StringComparison.OrdinalIgnoreCase)))
+                    {
                         _selectedPaths.Add(p);
+                        added++;
+                    }
                 }
 
-                if (!_isSendingMode)
-                    SyncVisualState();
+                if (_isSendingMode && added > 0)
+                {
+                    _isSendingMode = false;
+                    ModernAlertDialog.ShowInfo(
+                        this,
+                        "Archivos listos para nuevo envío",
+                        $"Se agregaron {added} {(added == 1 ? "elemento" : "elementos")}. Selecciona los destinatarios para enviarlos (la cola anterior sigue en segundo plano).");
+                }
 
+                SyncVisualState();
                 await RecalculateSelectionSizeAsync().ConfigureAwait(true);
             }
             catch (OperationCanceledException)
@@ -1855,11 +2059,55 @@ namespace ONKOS.UI
             if (targets.Count == 0 || _selectedPaths.Count == 0)
                 return;
 
+            List<PeerInfo> offlineTargets = targets.Where(t => !IsPeerOnline(t)).ToList();
+            if (offlineTargets.Count > 0)
+            {
+                string offlineNames = string.Join(", ", offlineTargets.Select(t => t.FullName ?? t.IPv4));
+                bool sendAnyway = ModernAlertDialog.ShowConfirm(
+                    this,
+                    "Destinatario sin conexión",
+                    $"Los siguientes equipos aparecen sin conexión: {offlineNames}.\n\n¿Deseas dejar el envío en cola para intentarlo ahora o quitarlos de este envío?",
+                    "Enviar de todas formas",
+                    "Quitar sin conexión");
+
+                if (!sendAnyway)
+                {
+                    foreach (PeerInfo off in offlineTargets)
+                        _selectedPeerKeys.Remove(PeerContactsStore.BuildContactKey(off));
+
+                    targets = targets.Where(IsPeerOnline).ToList();
+                    RebuildPeerCards();
+                    UpdateSendPillAppearance();
+                    if (targets.Count == 0)
+                        return;
+                }
+            }
+
+            string recipientNames = string.Join(", ", targets.Select(t => $"{(t.FullName ?? t.IPv4)} ({t.IPv4})"));
+            if (!ModernAlertDialog.ShowConfirm(
+                this,
+                "Confirmar destinatarios",
+                $"Vas a enviar {_selectedPaths.Count} {(_selectedPaths.Count == 1 ? "elemento" : "elementos")} ({FormatBytes(_cachedSelectionBytes)}) a:\n\n{recipientNames}\n\n¿Confirmas el envío?",
+                "Confirmar y enviar",
+                "Revisar"))
+            {
+                return;
+            }
+
             List<string> itemsToSend = _selectedPaths.ToList();
             int fileCount = itemsToSend.Count;
             int peerCount = targets.Count;
 
-            _queue.EnqueueBatch(itemsToSend, targets);
+            try
+            {
+                _queue.EnqueueBatch(itemsToSend, targets);
+            }
+            catch (Exception ex)
+            {
+                ModernAlertDialog.ShowError(this, "No se pudo iniciar el envío", ex.Message);
+                return;
+            }
+
             _selectedPaths.Clear();
             _selectedPeerKeys.Clear();
             _cachedSelectionBytes = 0L;
@@ -1934,7 +2182,10 @@ namespace ONKOS.UI
             _pnlDropZone.BackColor = _palette.SurfaceBg;
             _lnkChooseFolder.BackColor = _palette.SurfaceBg;
             _lnkChooseFolder.LinkColor = _palette.AccentStart;
+            _lnkEmptyViewQueue.BackColor = _palette.SurfaceBg;
+            _lnkEmptyViewQueue.LinkColor = _palette.AccentStart;
             _pnlComposeState.BackColor = _palette.WindowBg;
+            _lnkComposeViewQueue.LinkColor = _palette.AccentStart;
             _scrollFiles.BackColor = _palette.WindowBg;
             _pnlAreaChips.BackColor = _palette.WindowBg;
             _scrollPeers.BackColor = _palette.WindowBg;
