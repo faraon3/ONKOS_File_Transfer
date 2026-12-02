@@ -1,10 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
+using System.Security.Principal;
 using System.Windows.Forms;
 using ONKOS.Core.Models;
 using ONKOS.Core.Notifications;
+using ONKOS.Core.Security;
 using ONKOS.Core.Storage;
 
 namespace ONKOS.UI
@@ -17,6 +21,7 @@ namespace ONKOS.UI
         private readonly FlowLayoutPanel _pnlCards;
         private readonly ContextMenuStrip _moreMenu;
         private readonly Timer _fadeTimer;
+        private List<TransferHistoryEntry> _cachedHistory = new List<TransferHistoryEntry>();
         private string _currentTab = "Todo";
 
         public ActivityForm(string initialTab = "Todo")
@@ -53,6 +58,7 @@ namespace ONKOS.UI
             };
 
             _moreMenu = new ContextMenuStrip();
+            _moreMenu.Items.Add("Actualizar", null, (s, e) => ReloadAllData());
             _moreMenu.Items.Add("Exportar CSV", null, (s, e) => ExportCsv());
             _moreMenu.Items.Add("Marcar avisos leídos", null, (s, e) =>
             {
@@ -62,12 +68,15 @@ namespace ONKOS.UI
 
             var btnMore = new Button
             {
-                Text = "⋯",
+                Text = string.Empty,
                 Size = new Size(34, 30),
                 Location = new Point(Width - 54, 13),
-                Anchor = AnchorStyles.Top | AnchorStyles.Right
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                TabStop = true
             };
             ThemeManager.ConfigureSmoothButton(btnMore, _palette, ButtonVariant.Secondary, 10);
+            btnMore.Paint += (s, e) =>
+                LineIcons.DrawIcon(e.Graphics, LineIconKind.MoreDots, new Rectangle(7, 5, 20, 20), _palette.TextPrimary, 1.7F);
             btnMore.Click += (s, e) => _moreMenu.Show(btnMore, new Point(0, btnMore.Height + 4));
 
             topBar.Controls.AddRange(new Control[] { lblTitle, btnMore });
@@ -82,11 +91,11 @@ namespace ONKOS.UI
 
             _txtSearch = new TextBox
             {
-                Dock = DockStyle.Top,
-                Height = 30,
+                Dock = DockStyle.Fill,
                 BackColor = _palette.SurfaceBg,
                 ForeColor = _palette.TextPrimary,
-                BorderStyle = BorderStyle.FixedSingle
+                BorderStyle = BorderStyle.FixedSingle,
+                TabStop = true
             };
             var searchWrap = new Panel
             {
@@ -107,6 +116,7 @@ namespace ONKOS.UI
                 Padding = new Padding(16, 6, 16, 16),
                 BackColor = _palette.WindowBg
             };
+            _pnlCards.Resize += (s, e) => RebuildCards();
 
             _fadeTimer = new Timer { Interval = 18 };
             _fadeTimer.Tick += (s, e) =>
@@ -125,7 +135,7 @@ namespace ONKOS.UI
             {
                 TransferHistoryStore.MarkReceivedAsSeen();
                 RebuildTabs();
-                RebuildCards();
+                ReloadAllData();
                 _fadeTimer.Start();
             };
             FormClosed += (s, e) =>
@@ -136,10 +146,16 @@ namespace ONKOS.UI
             };
         }
 
+        private void ReloadAllData()
+        {
+            _cachedHistory = TransferHistoryStore.LoadEntries("TODOS", null, "TODOS", DateTime.Today.AddDays(-90), DateTime.Today);
+            RebuildCards();
+        }
+
         private void RebuildTabs()
         {
             _pnlTabs.Controls.Clear();
-            foreach (string tab in new[] { "Todo", "Enviados", "Recibidos", "Alertas" })
+            foreach (string tab in new[] { "Todo", "Enviados", "Recibidos", "Alertas", "Equipos" })
             {
                 bool active = string.Equals(_currentTab, tab, StringComparison.OrdinalIgnoreCase);
                 var b = new Button
@@ -147,7 +163,8 @@ namespace ONKOS.UI
                     Text = tab,
                     Height = 28,
                     Width = Math.Max(64, TextRenderer.MeasureText(tab, ThemeManager.SecondaryFont).Width + 22),
-                    Margin = new Padding(0, 2, 6, 2)
+                    Margin = new Padding(0, 2, 6, 2),
+                    TabStop = true
                 };
                 ThemeManager.ConfigureSmoothButton(b, _palette, active ? ButtonVariant.Primary : ButtonVariant.Secondary, 14);
                 string captured = tab;
@@ -163,20 +180,38 @@ namespace ONKOS.UI
 
         private void RebuildCards()
         {
+            if (IsDisposed || Disposing)
+                return;
+
             _pnlCards.SuspendLayout();
             _pnlCards.Controls.Clear();
 
             string query = (_txtSearch.Text ?? string.Empty).Trim();
+            int w = Math.Max(260, _pnlCards.ClientSize.Width - 40);
+
+            if (string.Equals(_currentTab, "Equipos", StringComparison.OrdinalIgnoreCase))
+            {
+                BuildPeerAuthorizationCards(query, w);
+                _pnlCards.ResumeLayout();
+                return;
+            }
+
             var rows = new List<ActivityRowItem>();
 
             if (!string.Equals(_currentTab, "Alertas", StringComparison.OrdinalIgnoreCase))
             {
-                string dir = string.Equals(_currentTab, "Enviados", StringComparison.OrdinalIgnoreCase)
+                string expectedDir = string.Equals(_currentTab, "Enviados", StringComparison.OrdinalIgnoreCase)
                     ? "ENVIADO"
-                    : (string.Equals(_currentTab, "Recibidos", StringComparison.OrdinalIgnoreCase) ? "RECIBIDO" : "TODOS");
+                    : (string.Equals(_currentTab, "Recibidos", StringComparison.OrdinalIgnoreCase) ? "RECIBIDO" : null);
 
-                foreach (TransferHistoryEntry h in TransferHistoryStore.LoadEntries(dir, query, "TODOS", DateTime.Today.AddDays(-365), DateTime.Today))
+                foreach (TransferHistoryEntry h in _cachedHistory)
                 {
+                    if (expectedDir != null && !string.Equals(h.Direction, expectedDir, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    if (!string.IsNullOrEmpty(query) && !MatchesHistoryQuery(h, query))
+                        continue;
+
                     rows.Add(new ActivityRowItem
                     {
                         TimeLocal = h.TimestampLocal,
@@ -195,7 +230,8 @@ namespace ONKOS.UI
                 {
                     if (!string.IsNullOrEmpty(query) &&
                         (n.Title ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0 &&
-                        (n.Detail ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
+                        (n.Detail ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0 &&
+                        (n.SenderOrTarget ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
                         continue;
 
                     rows.Add(new ActivityRowItem
@@ -210,7 +246,6 @@ namespace ONKOS.UI
             }
 
             var grouped = rows.OrderByDescending(r => r.TimeLocal).GroupBy(r => r.TimeLocal.Date);
-            int w = Math.Max(260, _pnlCards.ClientSize.Width - 40);
 
             foreach (var grp in grouped)
             {
@@ -245,9 +280,9 @@ namespace ONKOS.UI
 
                     card.Paint += (s, e) =>
                     {
-                        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                         var r = new RectangleF(0.5F, 0.5F, card.Width - 1F, card.Height - 1F);
-                        using (var gp = ThemeManager.CreateRoundedRectangle(r, 12F))
+                        using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
                         using (var b = new SolidBrush(card.BackColor))
                         using (var p = new Pen(_palette.BorderSoft, 1F))
                         {
@@ -275,6 +310,231 @@ namespace ONKOS.UI
             _pnlCards.ResumeLayout();
         }
 
+        private void BuildPeerAuthorizationCards(string query, int width)
+        {
+            bool elevated = IsCurrentProcessAdmin();
+            if (!elevated)
+            {
+                var banner = new Panel
+                {
+                    Width = width,
+                    Height = 46,
+                    BackColor = _palette.ElevatedSurfaceBg,
+                    Margin = new Padding(0, 4, 0, 8)
+                };
+
+                var lblAdmin = new Label
+                {
+                    Text = "Aprobar o rechazar equipos requiere privilegios de Administrador.",
+                    Font = ThemeManager.SecondaryFont,
+                    ForeColor = _palette.StatusWarning,
+                    Location = new Point(12, 14),
+                    AutoSize = true
+                };
+
+                var btnElevate = new Button
+                {
+                    Text = "Reiniciar como Admin",
+                    Size = new Size(132, 28),
+                    Location = new Point(Math.Max(10, width - 144), 9),
+                    TabStop = true
+                };
+                ThemeManager.ConfigureSmoothButton(btnElevate, _palette, ButtonVariant.Primary, 8);
+                btnElevate.Click += (s, e) => RelaunchAsAdministrator();
+
+                banner.Controls.AddRange(new Control[] { lblAdmin, btnElevate });
+                _pnlCards.Controls.Add(banner);
+            }
+
+            List<AuthorizedPeerRecord> peers = PeerAuthorizationStore.LoadAll()
+                .Where(r => r != null)
+                .Where(r => string.IsNullOrEmpty(query) ||
+                            (r.DisplayName ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            (r.Area ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            (r.LastIp ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            (r.FingerprintSha256 ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                .OrderBy(r => r.Status == PeerTrustStatus.Pending ? 0 : (r.Status == PeerTrustStatus.Approved ? 1 : 2))
+                .ThenByDescending(r => r.LastSeenUtc)
+                .ToList();
+
+            if (peers.Count == 0)
+            {
+                var lblEmpty = new Label
+                {
+                    Text = "No hay equipos registrados en la lista de autorización.",
+                    Font = ThemeManager.SecondaryFont,
+                    ForeColor = _palette.TextSecondary,
+                    AutoSize = true,
+                    Margin = new Padding(0, 12, 0, 0)
+                };
+                _pnlCards.Controls.Add(lblEmpty);
+                return;
+            }
+
+            foreach (AuthorizedPeerRecord peer in peers)
+            {
+                AuthorizedPeerRecord captured = peer;
+                var card = new Panel
+                {
+                    Width = width,
+                    Height = 66,
+                    BackColor = _palette.SurfaceBg,
+                    Margin = new Padding(0, 0, 0, 8)
+                };
+
+                var btnApprove = new Button
+                {
+                    Text = "Aprobar",
+                    Size = new Size(76, 28),
+                    Location = new Point(width - 166, 19),
+                    Enabled = elevated && captured.Status != PeerTrustStatus.Approved,
+                    TabStop = true
+                };
+                ThemeManager.ConfigureSmoothButton(btnApprove, _palette, ButtonVariant.Primary, 8);
+                btnApprove.Click += (s, e) => UpdatePeerTrust(captured, PeerTrustStatus.Approved);
+
+                var btnReject = new Button
+                {
+                    Text = "Rechazar",
+                    Size = new Size(76, 28),
+                    Location = new Point(width - 84, 19),
+                    Enabled = elevated && captured.Status != PeerTrustStatus.Rejected,
+                    TabStop = true
+                };
+                ThemeManager.ConfigureSmoothButton(btnReject, _palette, ButtonVariant.Danger, 8);
+                btnReject.Click += (s, e) => UpdatePeerTrust(captured, PeerTrustStatus.Rejected);
+
+                card.Controls.AddRange(new Control[] { btnApprove, btnReject });
+
+                card.Paint += (s, e) =>
+                {
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    var r = new RectangleF(0.5F, 0.5F, card.Width - 1F, card.Height - 1F);
+                    using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
+                    using (var b = new SolidBrush(card.BackColor))
+                    using (var p = new Pen(_palette.BorderSoft, 1F))
+                    {
+                        e.Graphics.FillPath(b, gp);
+                        e.Graphics.DrawPath(p, gp);
+                    }
+
+                    string statusText;
+                    Color stColor;
+                    LineIconKind iconKind;
+                    if (captured.Status == PeerTrustStatus.Approved)
+                    {
+                        statusText = "Autorizado";
+                        stColor = _palette.StatusSuccess;
+                        iconKind = LineIconKind.CheckCircle;
+                    }
+                    else if (captured.Status == PeerTrustStatus.Rejected)
+                    {
+                        statusText = "Rechazado";
+                        stColor = _palette.StatusError;
+                        iconKind = LineIconKind.ErrorCircle;
+                    }
+                    else
+                    {
+                        statusText = "Pendiente";
+                        stColor = _palette.StatusWarning;
+                        iconKind = LineIconKind.Lock;
+                    }
+
+                    LineIcons.DrawIcon(e.Graphics, iconKind, new Rectangle(12, 22, 22, 22), stColor, 1.7F);
+
+                    string title = $"{captured.DisplayName ?? "Equipo"} · {statusText}";
+                    TextRenderer.DrawText(
+                        e.Graphics,
+                        title,
+                        ThemeManager.BodyFont,
+                        new Rectangle(42, 10, Math.Max(80, card.Width - 220), 20),
+                        _palette.TextPrimary,
+                        TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+
+                    string shortFp = string.IsNullOrEmpty(captured.FingerprintSha256)
+                        ? string.Empty
+                        : captured.FingerprintSha256.Substring(0, Math.Min(16, captured.FingerprintSha256.Length));
+                    string sub = $"{(string.IsNullOrWhiteSpace(captured.Area) ? "General" : captured.Area)} · {captured.LastIp} · {shortFp}";
+                    TextRenderer.DrawText(
+                        e.Graphics,
+                        sub,
+                        ThemeManager.SecondaryFont,
+                        new Rectangle(42, 34, Math.Max(80, card.Width - 220), 20),
+                        _palette.TextSecondary,
+                        TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+                };
+
+                _pnlCards.Controls.Add(card);
+            }
+        }
+
+        private void UpdatePeerTrust(AuthorizedPeerRecord record, PeerTrustStatus targetStatus)
+        {
+            if (record == null)
+                return;
+
+            try
+            {
+                string actor = Environment.UserName;
+                PeerAuthorizationStore.SetPeerStatus(record.FingerprintSha256, targetStatus, actor);
+                NotificationCenterStore.PublishGrouped(
+                    NotificationCategory.SecurityChange,
+                    "auth-decision-" + record.FingerprintSha256,
+                    targetStatus == PeerTrustStatus.Approved ? "Equipo autorizado" : "Equipo rechazado",
+                    record.DisplayName,
+                    record.LastIp);
+                RebuildCards();
+            }
+            catch (Exception ex)
+            {
+                ModernAlertDialog.ShowError(this, "No se pudo actualizar el equipo", ex.Message);
+            }
+        }
+
+        private void RelaunchAsAdministrator()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(Application.ExecutablePath)
+                {
+                    Verb = "runas",
+                    UseShellExecute = true
+                };
+                Process.Start(psi);
+                Application.Exit();
+            }
+            catch (Exception ex)
+            {
+                ModernAlertDialog.ShowWarning(this, "Elevación cancelada", ex.Message);
+            }
+        }
+
+        private static bool IsCurrentProcessAdmin()
+        {
+            try
+            {
+                using (var identity = WindowsIdentity.GetCurrent())
+                {
+                    var principal = new WindowsPrincipal(identity);
+                    return principal.IsInRole(WindowsBuiltInRole.Administrator);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool MatchesHistoryQuery(TransferHistoryEntry h, string query)
+        {
+            return (h.ItemName ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   (h.Counterparty ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   (h.Status ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   (h.TargetPath ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   (h.Sha256 ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   (h.Notes ?? string.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         private void ExportCsv()
         {
             using (var sfd = new SaveFileDialog
@@ -285,8 +545,11 @@ namespace ONKOS.UI
             {
                 if (sfd.ShowDialog(this) == DialogResult.OK)
                 {
-                    List<TransferHistoryEntry> entries = TransferHistoryStore.LoadEntries("TODOS", _txtSearch.Text, "TODOS", DateTime.Today.AddDays(-365), DateTime.Today);
-                    TransferHistoryStore.ExportToCsv(sfd.FileName, entries);
+                    string q = (_txtSearch.Text ?? string.Empty).Trim();
+                    List<TransferHistoryEntry> filtered = string.IsNullOrEmpty(q)
+                        ? _cachedHistory
+                        : _cachedHistory.Where(h => MatchesHistoryQuery(h, q)).ToList();
+                    TransferHistoryStore.ExportToCsv(sfd.FileName, filtered);
                 }
             }
         }
