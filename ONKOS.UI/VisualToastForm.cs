@@ -70,7 +70,8 @@ namespace ONKOS.UI
             {
                 Text = "Abrir",
                 Size = new Size(64, 30),
-                Location = new Point(276, 23)
+                Location = new Point(276, 23),
+                TabStop = true
             };
             ThemeManager.ConfigureSmoothButton(btnOpen, _palette, ButtonVariant.Primary, 12);
             btnOpen.Click += (s, e) =>
@@ -81,11 +82,14 @@ namespace ONKOS.UI
 
             var btnDismiss = new Button
             {
-                Text = "×",
+                Text = string.Empty,
                 Size = new Size(20, 20),
-                Location = new Point(Width - 26, 6)
+                Location = new Point(Width - 26, 6),
+                TabStop = true
             };
             ThemeManager.ConfigureSmoothButton(btnDismiss, _palette, ButtonVariant.Secondary, 10);
+            btnDismiss.Paint += (s, e) =>
+                LineIcons.DrawIcon(e.Graphics, LineIconKind.Close, new Rectangle(4, 4, 12, 12), _palette.TextSecondary, 1.5F);
             btnDismiss.Click += (s, e) => Close();
 
             Controls.AddRange(new Control[] { lblTitle, lblSub, btnOpen, btnDismiss });
@@ -143,14 +147,14 @@ namespace ONKOS.UI
             {
                 string flagFile = Path.Combine(PathAndAclHelper.BaseDataFolder, "sonido_notificaciones.txt");
                 if (!File.Exists(flagFile))
-                    return true;
+                    return false;
                 string raw = File.ReadAllText(flagFile).Trim();
-                return !string.Equals(raw, "0", StringComparison.OrdinalIgnoreCase) &&
-                       !string.Equals(raw, "false", StringComparison.OrdinalIgnoreCase);
+                return string.Equals(raw, "1", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase);
             }
             catch (Exception)
             {
-                return true;
+                return false;
             }
         }
 
@@ -158,7 +162,7 @@ namespace ONKOS.UI
         {
             try
             {
-                PathAndAclHelper.EnsureBaseAndLogsFolders();
+                PathAndAclHelper.EnsureSecureDirectories();
                 string flagFile = Path.Combine(PathAndAclHelper.BaseDataFolder, "sonido_notificaciones.txt");
                 File.WriteAllText(flagFile, enabled ? "1" : "0");
             }
