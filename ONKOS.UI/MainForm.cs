@@ -1638,8 +1638,7 @@ namespace ONKOS.UI
                     ThemeManager.ConfigureSmoothButton(btnPause, _palette, ButtonVariant.Secondary, 8);
                     btnPause.Paint += (s, e) =>
                     {
-                        LineIconKind icon = (capturedJob.State == QueueJobState.Paused) ? LineIconKind.Play : LineIconKind.PauseIcon;
-                        LineIcons.DrawIcon(e.Graphics, icon, new Rectangle(7, 5, 14, 14), _palette.TextPrimary, 1.6F);
+                        LineIcons.DrawIcon(e.Graphics, LineIconKind.PauseIcon, new Rectangle(7, 5, 14, 14), _palette.TextPrimary, 1.6F);
                     };
                     btnPause.Click += (s, e) =>
                     {
