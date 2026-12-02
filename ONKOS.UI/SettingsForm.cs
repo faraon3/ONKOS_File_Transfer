@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.ServiceProcess;
 using System.Text;
@@ -20,9 +21,9 @@ namespace ONKOS.UI
 
         private readonly TextBox _txtInbox;
         private readonly ComboBox _cmbTheme;
-        private readonly CheckBox _chkAutoStart;
-        private readonly CheckBox _chkAutoAccept;
-        private readonly CheckBox _chkSound;
+        private readonly ToggleSwitchControl _swAutoStart;
+        private readonly ToggleSwitchControl _swAutoAccept;
+        private readonly ToggleSwitchControl _swSound;
         private readonly Panel _pnlAdvanced;
         private readonly TextBox _txtDiag;
         private readonly Timer _fadeTimer;
@@ -35,8 +36,8 @@ namespace ONKOS.UI
             Text = "Configuración";
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96F, 96F);
-            Size = new Size(480, 600);
-            MinimumSize = new Size(400, 440);
+            Size = new Size(480, 620);
+            MinimumSize = new Size(420, 480);
             StartPosition = FormStartPosition.CenterParent;
             Opacity = ThemeManager.AreAnimationsEnabled() ? 0.0 : 1.0;
             BackColor = p.WindowBg;
@@ -62,7 +63,7 @@ namespace ONKOS.UI
 
             var lblInbox = new Label
             {
-                Text = "Recibidos",
+                Text = "Carpeta de recibidos",
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = p.TextSecondary,
                 Location = new Point(18, 52),
@@ -75,11 +76,12 @@ namespace ONKOS.UI
                 Size = new Size(320, 28),
                 BackColor = p.SurfaceBg,
                 ForeColor = p.TextPrimary,
-                BorderStyle = BorderStyle.FixedSingle
+                BorderStyle = BorderStyle.FixedSingle,
+                TabStop = true
             };
             _txtInbox.Leave += (s, e) => SaveInboxSafe();
 
-            var btnPick = new Button { Text = "Elegir", Size = new Size(88, 28), Location = new Point(346, 74) };
+            var btnPick = new Button { Text = "Elegir", Size = new Size(88, 28), Location = new Point(346, 74), TabStop = true };
             ThemeManager.ConfigureSmoothButton(btnPick, p, ButtonVariant.Secondary, 10);
             btnPick.Click += (s, e) =>
             {
@@ -108,7 +110,8 @@ namespace ONKOS.UI
                 Width = 170,
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = p.SurfaceBg,
-                ForeColor = p.TextPrimary
+                ForeColor = p.TextPrimary,
+                TabStop = true
             };
             _cmbTheme.Items.AddRange(new object[] { "Claro", "Oscuro", "Automático" });
             _cmbTheme.SelectedIndex = p.RequestedMode == AppThemeMode.Dark ? 1 : (p.RequestedMode == AppThemeMode.Auto ? 2 : 0);
@@ -120,76 +123,72 @@ namespace ONKOS.UI
                 ThemeManager.SaveMode(mode);
             };
 
-            _chkAutoStart = new CheckBox
+            _swAutoStart = new ToggleSwitchControl("Iniciar con Windows", p)
             {
-                Text = "Iniciar con Windows",
-                Appearance = Appearance.Button,
-                FlatStyle = FlatStyle.Flat,
-                Size = new Size(220, 34),
-                Location = new Point(18, 184),
+                Size = new Size(416, 36),
+                Location = new Point(18, 182),
                 Checked = IsAutoStartEnabled()
             };
-            _chkAutoStart.FlatAppearance.BorderSize = 1;
-            _chkAutoStart.FlatAppearance.BorderColor = p.BorderSoft;
-            _chkAutoStart.CheckedChanged += (s, e) => SetAutoStartEnabled(_chkAutoStart.Checked);
+            _swAutoStart.CheckedChanged += (s, e) => SetAutoStartEnabled(_swAutoStart.Checked);
 
             ReceiverPolicy pol = ReceiverPolicyStore.Load();
-            _chkAutoAccept = new CheckBox
+            _swAutoAccept = new ToggleSwitchControl("Autoaceptar equipos autorizados", p)
             {
-                Text = "Autoaceptar autorizados",
-                Appearance = Appearance.Button,
-                FlatStyle = FlatStyle.Flat,
-                Size = new Size(220, 34),
-                Location = new Point(18, 226),
+                Size = new Size(416, 36),
+                Location = new Point(18, 224),
                 Checked = pol.AutoAcceptAuthorized
             };
-            _chkAutoAccept.FlatAppearance.BorderSize = 1;
-            _chkAutoAccept.FlatAppearance.BorderColor = p.BorderSoft;
-            _chkAutoAccept.CheckedChanged += (s, e) =>
+            _swAutoAccept.CheckedChanged += (s, e) =>
             {
-                ReceiverPolicy cur = ReceiverPolicyStore.Load();
-                cur.AutoAcceptAuthorized = _chkAutoAccept.Checked;
-                ReceiverPolicyStore.Save(cur);
+                try
+                {
+                    ReceiverPolicy cur = ReceiverPolicyStore.Load();
+                    cur.AutoAcceptAuthorized = _swAutoAccept.Checked;
+                    ReceiverPolicyStore.Save(cur);
+                }
+                catch (Exception ex)
+                {
+                    ModernAlertDialog.ShowError(this, "No se pudo guardar la política", ex.Message);
+                }
             };
 
-            _chkSound = new CheckBox
+            _swSound = new ToggleSwitchControl("Sonido en notificaciones (desactivado por defecto)", p)
             {
-                Text = "Sonido en notificaciones",
-                Appearance = Appearance.Button,
-                FlatStyle = FlatStyle.Flat,
-                Size = new Size(220, 34),
-                Location = new Point(18, 268),
+                Size = new Size(416, 36),
+                Location = new Point(18, 266),
                 Checked = VisualToastForm.IsSoundEnabled()
             };
-            _chkSound.FlatAppearance.BorderSize = 1;
-            _chkSound.FlatAppearance.BorderColor = p.BorderSoft;
-            _chkSound.CheckedChanged += (s, e) => VisualToastForm.SetSoundEnabled(_chkSound.Checked);
+            _swSound.CheckedChanged += (s, e) => VisualToastForm.SetSoundEnabled(_swSound.Checked);
 
             var lnkAdv = new LinkLabel
             {
-                Text = "Avanzado",
+                Text = "Avanzado y diagnóstico",
                 Font = ThemeManager.SecondaryFont,
                 LinkColor = p.AccentStart,
                 LinkBehavior = LinkBehavior.HoverUnderline,
-                Location = new Point(18, 318),
+                Location = new Point(18, 316),
                 AutoSize = true
             };
             lnkAdv.Click += (s, e) =>
             {
                 _advExpanded = !_advExpanded;
                 _pnlAdvanced.Visible = _advExpanded;
-                if (_advExpanded && string.IsNullOrEmpty(_txtDiag.Text))
+                if (_advExpanded)
                     _txtDiag.Text = BuildDiagnostic();
             };
 
             _pnlAdvanced = new Panel
             {
-                Location = new Point(18, 344),
-                Size = new Size(416, 195),
+                Location = new Point(18, 342),
+                Size = new Size(416, 200),
                 Visible = false
             };
 
-            var btnCopy = new Button { Text = "Copiar informe", Size = new Size(125, 28), Location = new Point(0, 0) };
+            var btnRefreshDiag = new Button { Text = "Actualizar diagnóstico", Size = new Size(146, 28), Location = new Point(0, 0), TabStop = true };
+            ThemeManager.ConfigureSmoothButton(btnRefreshDiag, p, ButtonVariant.Secondary, 8);
+            btnRefreshDiag.Click += (s, e) => _txtDiag.Text = BuildDiagnostic();
+
+            var btnCopy = new Button { Text = "Copiar informe", Size = new Size(118, 28), Location = new Point(152, 0), TabStop = true };
             ThemeManager.ConfigureSmoothButton(btnCopy, p, ButtonVariant.Secondary, 8);
             btnCopy.Click += (s, e) =>
             {
@@ -197,18 +196,18 @@ namespace ONKOS.UI
                     Clipboard.SetText(_txtDiag.Text);
             };
 
-            var btnLogs = new Button { Text = "Ver logs", Size = new Size(92, 28), Location = new Point(132, 0) };
+            var btnLogs = new Button { Text = "Ver logs", Size = new Size(88, 28), Location = new Point(276, 0), TabStop = true };
             ThemeManager.ConfigureSmoothButton(btnLogs, p, ButtonVariant.Secondary, 8);
             btnLogs.Click += (s, e) =>
             {
-                PathAndAclHelper.EnsureBaseAndLogsFolders();
+                PathAndAclHelper.EnsureSecureDirectories();
                 Process.Start("explorer.exe", FileLogger.Instance.LogsFolder);
             };
 
             _txtDiag = new TextBox
             {
                 Location = new Point(0, 34),
-                Size = new Size(416, 155),
+                Size = new Size(416, 160),
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Both,
@@ -217,8 +216,8 @@ namespace ONKOS.UI
                 BorderStyle = BorderStyle.FixedSingle
             };
 
-            _pnlAdvanced.Controls.AddRange(new Control[] { btnCopy, btnLogs, _txtDiag });
-            root.Controls.AddRange(new Control[] { lblTitle, lblInbox, _txtInbox, btnPick, lblTheme, _cmbTheme, _chkAutoStart, _chkAutoAccept, _chkSound, lnkAdv, _pnlAdvanced });
+            _pnlAdvanced.Controls.AddRange(new Control[] { btnRefreshDiag, btnCopy, btnLogs, _txtDiag });
+            root.Controls.AddRange(new Control[] { lblTitle, lblInbox, _txtInbox, btnPick, lblTheme, _cmbTheme, _swAutoStart, _swAutoAccept, _swSound, lnkAdv, _pnlAdvanced });
 
             _fadeTimer = new Timer { Interval = 18 };
             _fadeTimer.Tick += (s, e) =>
@@ -252,6 +251,7 @@ namespace ONKOS.UI
             catch (Exception ex)
             {
                 FileLogger.Instance.Warn("UI.Settings", $"Error guardando carpeta ({ex.Message}).");
+                ModernAlertDialog.ShowError(this, "Carpeta no válida", ex.Message);
             }
         }
 
@@ -305,7 +305,7 @@ namespace ONKOS.UI
             }
 
             foreach (SubnetInfo s in LanDiscoveryService.DetectActiveLanSubnets())
-                sb.AppendLine($"Red: {s.LocalIp} / {s.SubnetMask}");
+                sb.AppendLine($"Red: {s.LocalIp} / {s.SubnetMask} -> Broadcast {s.BroadcastAddress}");
 
             try
             {
@@ -315,9 +315,107 @@ namespace ONKOS.UI
             {
             }
 
-            sb.AppendLine("Carpeta recibidos: " + AppSettingsStore.GetInboxFolder());
+            string inbox = AppSettingsStore.GetInboxFolder();
+            sb.AppendLine("Carpeta recibidos: " + inbox);
+            string spaceReason;
+            sb.AppendLine("Espacio libre suficiente: " + PathAndAclHelper.HasEnoughFreeSpace(inbox, 0L, out spaceReason));
             sb.AppendLine("Logs: " + FileLogger.Instance.LogsFolder);
             return sb.ToString();
+        }
+
+        private sealed class ToggleSwitchControl : Control
+        {
+            private readonly ThemePalette _palette;
+            private bool _checked;
+
+            public event EventHandler CheckedChanged;
+
+            public bool Checked
+            {
+                get => _checked;
+                set
+                {
+                    if (_checked == value) return;
+                    _checked = value;
+                    Invalidate();
+                    CheckedChanged?.Invoke(this, EventArgs.Empty);
+                }
+            }
+
+            public ToggleSwitchControl(string label, ThemePalette palette)
+            {
+                Text = label;
+                _palette = palette;
+                TabStop = true;
+                Cursor = Cursors.Hand;
+                Font = ThemeManager.BodyFont;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
+            }
+
+            protected override void OnClick(EventArgs e)
+            {
+                base.OnClick(e);
+                Focus();
+                Checked = !_checked;
+            }
+
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+                {
+                    e.Handled = true;
+                    Checked = !_checked;
+                }
+                base.OnKeyDown(e);
+            }
+
+            protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+            protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Color parentBg = Parent != null ? Parent.BackColor : _palette.WindowBg;
+                using (var bg = new SolidBrush(parentBg))
+                    e.Graphics.FillRectangle(bg, ClientRectangle);
+
+                var boxRect = new RectangleF(0.5F, 1F, Width - 1F, Height - 2F);
+                using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(boxRect, 10F))
+                using (var surf = new SolidBrush(_palette.SurfaceBg))
+                using (var pen = new Pen(Focused ? _palette.AccentStart : _palette.BorderSoft, Focused ? 1.5F : 1F))
+                {
+                    e.Graphics.FillPath(surf, gp);
+                    e.Graphics.DrawPath(pen, gp);
+                }
+
+                int trackW = 42;
+                int trackH = 22;
+                int trackX = Width - trackW - 12;
+                int trackY = (Height - trackH) / 2;
+                var trackRect = new RectangleF(trackX, trackY, trackW, trackH);
+
+                using (GraphicsPath tPath = ThemeManager.CreateRoundedRectangle(trackRect, 11F))
+                using (var tBrush = new SolidBrush(_checked ? _palette.AccentStart : _palette.ElevatedSurfaceBg))
+                {
+                    e.Graphics.FillPath(tBrush, tPath);
+                }
+
+                float knobSize = 16F;
+                float knobX = _checked ? (trackX + trackW - knobSize - 3F) : (trackX + 3F);
+                float knobY = trackY + 3F;
+                using (var knobBrush = new SolidBrush(_checked ? Color.White : _palette.TextSecondary))
+                {
+                    e.Graphics.FillEllipse(knobBrush, knobX, knobY, knobSize, knobSize);
+                }
+
+                TextRenderer.DrawText(
+                    e.Graphics,
+                    Text,
+                    Font,
+                    new Rectangle(12, 0, Math.Max(60, Width - trackW - 28), Height),
+                    _palette.TextPrimary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            }
         }
     }
 }
