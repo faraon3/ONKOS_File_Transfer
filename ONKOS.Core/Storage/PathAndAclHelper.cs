@@ -8,156 +8,83 @@ namespace ONKOS.Core.Storage
 {
     public static class PathAndAclHelper
     {
-        public static string BaseDataFolder => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "ONKOS");
+        public static string RootDataDirectory => @"C:\ProgramData\ONKOS";
+        public static string SecurityDirectory => Path.Combine(RootDataDirectory, "security");
+        public static string InboxDirectory => Path.Combine(RootDataDirectory, "Inbox");
 
-        public static string LogsFolder => Path.Combine(BaseDataFolder, "logs");
-
-        public static string SecurityFolder => Path.Combine(BaseDataFolder, "security");
-
-        public static string DefaultInboxFolder => Path.Combine(BaseDataFolder, "Inbox");
-
-        public static string SettingsFilePath => Path.Combine(BaseDataFolder, "ruta_recibidos.txt");
-
-        public static string ProfileFilePath => Path.Combine(BaseDataFolder, "perfil.txt");
-
-        public static string ContactsFilePath => Path.Combine(BaseDataFolder, "contactos.txt");
-
-        public static string HistoryFilePath => Path.Combine(BaseDataFolder, "historial_transferencias.tsv");
-
-        public static string UnseenReceivedFilePath => Path.Combine(BaseDataFolder, "recibidos_no_vistos.txt");
-
-        public static string PeerAuthFilePath => Path.Combine(SecurityFolder, "equipos_autorizados.tsv");
-
-        public static string IdentityPfxFilePath => Path.Combine(SecurityFolder, "identidad_equipo.pfx");
-
-        public static string IdentitySecretFilePath => Path.Combine(SecurityFolder, "identidad_llave.bin");
-
-        public static void EnsureBaseAndLogsFolders()
+        public static void EnsureSecureDirectories()
         {
-            Directory.CreateDirectory(BaseDataFolder);
-            Directory.CreateDirectory(LogsFolder);
-            Directory.CreateDirectory(SecurityFolder);
-            TryGrantAuthenticatedUsersModify(BaseDataFolder);
-            TryGrantAuthenticatedUsersModify(LogsFolder);
-            TryGrantAuthenticatedUsersModify(SecurityFolder);
+            Directory.CreateDirectory(RootDataDirectory);
+            Directory.CreateDirectory(SecurityDirectory);
+            Directory.CreateDirectory(InboxDirectory);
+
+            ApplySecurityDirectoryAcl(SecurityDirectory);
+            ApplyInboxDirectoryAcl(InboxDirectory);
         }
 
-        public static void EnsureInboxReady(string inboxPath)
+        public static void ApplySecurityDirectoryAcl(string directoryPath)
         {
-            if (string.IsNullOrWhiteSpace(inboxPath))
-                throw new ArgumentException("La carpeta de recibidos no puede estar vacía.", nameof(inboxPath));
+            if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
+                return;
 
-            Directory.CreateDirectory(inboxPath);
-            TryGrantAuthenticatedUsersModify(inboxPath);
-        }
-
-        public static bool HasEnoughFreeSpace(string folderPath, long requiredBytes, out string reason)
-        {
-            reason = string.Empty;
             try
             {
-                string fullPath = Path.GetFullPath(folderPath);
-                string root = Path.GetPathRoot(fullPath);
-                if (string.IsNullOrWhiteSpace(root))
-                {
-                    reason = "No se pudo determinar la unidad de destino.";
-                    return false;
-                }
+                var dirInfo = new DirectoryInfo(directoryPath);
+                var acl = new DirectorySecurity();
+                acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
 
-                var drive = new DriveInfo(root);
-                if (!drive.IsReady)
-                {
-                    reason = $"La unidad {root} no está lista o no está disponible.";
-                    return false;
-                }
+                var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+                var adminsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+                var localServiceSid = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
+                var networkServiceSid = new SecurityIdentifier(WellKnownSidType.NetworkServiceSid, null);
+                var usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
 
-                long bufferBytes = 10L * 1024L * 1024L;
-                long needed = Math.Max(0L, requiredBytes) + bufferBytes;
-                if (drive.AvailableFreeSpace < needed)
-                {
-                    reason = $"Espacio insuficiente en {root} (disponible: {drive.AvailableFreeSpace} bytes).";
-                    return false;
-                }
+                InheritanceFlags inheritFlags = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
 
-                return true;
+                acl.AddAccessRule(new FileSystemAccessRule(systemSid, FileSystemRights.FullControl, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
+                acl.AddAccessRule(new FileSystemAccessRule(adminsSid, FileSystemRights.FullControl, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
+                acl.AddAccessRule(new FileSystemAccessRule(localServiceSid, FileSystemRights.Modify, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
+                acl.AddAccessRule(new FileSystemAccessRule(networkServiceSid, FileSystemRights.Modify, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
+
+                // Usuarios estándar: solo lectura y ejecución (sin escritura ni borrado en seguridad)
+                acl.AddAccessRule(new FileSystemAccessRule(usersSid, FileSystemRights.ReadAndExecute, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
+
+                dirInfo.SetAccessControl(acl);
             }
             catch (Exception ex)
             {
-                reason = "Error al comprobar espacio en disco: " + ex.Message;
-                FileLogger.Instance.Warn("Storage", reason);
-                return false;
+                FileLogger.Instance.Warn("Storage.Acl", $"No se pudo aplicar ACL estricta a '{directoryPath}' ({ex.Message}).");
             }
         }
 
-        public static bool IsCurrentProcessElevated()
+        public static void ApplyInboxDirectoryAcl(string directoryPath)
         {
+            if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
+                return;
+
             try
             {
-                WindowsIdentity identity = WindowsIdentity.GetCurrent();
-                if (identity == null)
-                    return false;
+                var dirInfo = new DirectoryInfo(directoryPath);
+                var acl = new DirectorySecurity();
+                acl.SetAccessRuleProtection(isProtected: false, preserveInheritance: true);
 
-                var principal = new WindowsPrincipal(identity);
-                return principal.IsInRole(WindowsBuiltInRole.Administrator);
+                var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+                var adminsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+                var localServiceSid = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
+                var usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+
+                InheritanceFlags inheritFlags = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+
+                acl.AddAccessRule(new FileSystemAccessRule(systemSid, FileSystemRights.FullControl, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
+                acl.AddAccessRule(new FileSystemAccessRule(adminsSid, FileSystemRights.FullControl, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
+                acl.AddAccessRule(new FileSystemAccessRule(localServiceSid, FileSystemRights.Modify, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
+                acl.AddAccessRule(new FileSystemAccessRule(usersSid, FileSystemRights.ReadAndExecute, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
+
+                dirInfo.SetAccessControl(acl);
             }
             catch (Exception ex)
             {
-                FileLogger.Instance.Warn("Security.Acl", $"No se pudo verificar elevación ({ex.Message}).");
-                return false;
-            }
-        }
-
-        public static void TryGrantAuthenticatedUsersModify(string folderPath)
-        {
-            try
-            {
-                if (!Directory.Exists(folderPath))
-                    return;
-
-                var authUsers = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
-                var rule = new FileSystemAccessRule(
-                    authUsers,
-                    FileSystemRights.Modify,
-                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-                    PropagationFlags.None,
-                    AccessControlType.Allow);
-
-                DirectorySecurity security = Directory.GetAccessControl(folderPath);
-                security.AddAccessRule(rule);
-                Directory.SetAccessControl(folderPath, security);
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-            catch (IOException)
-            {
-            }
-        }
-
-        public static void TryRestrictSecurityFolder(string folderPath)
-        {
-            TryGrantAuthenticatedUsersModify(folderPath);
-        }
-
-        public static void TryRestrictFileToAdminsAndService(string filePath)
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
-                    return;
-
-                var authUsers = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
-                FileSecurity security = File.GetAccessControl(filePath);
-                security.AddAccessRule(new FileSystemAccessRule(authUsers, FileSystemRights.Modify, AccessControlType.Allow));
-                File.SetAccessControl(filePath, security);
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-            catch (IOException)
-            {
+                FileLogger.Instance.Warn("Storage.Acl", $"No se pudo aplicar ACL a '{directoryPath}' ({ex.Message}).");
             }
         }
     }
