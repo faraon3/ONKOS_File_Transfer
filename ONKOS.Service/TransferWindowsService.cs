@@ -474,9 +474,9 @@ namespace ONKOS.Service
             {
                 cts.CancelAfter(timeoutMs);
                 Task<int> readTask = stream.ReadAsync(buffer, offset, count, cts.Token);
-                Task completed = await Task.WhenAny(readTask, Task.Delay(Timeout.Infinite, cts.Token)).ConfigureAwait(false);
+                Task completed = await Task.WhenAny(readTask, Task.Delay(System.Threading.Timeout.Infinite, cts.Token)).ConfigureAwait(false);
                 if (completed != readTask)
-                    throw new TimeoutException("Tiempo de espera agotado leyendo datos del flujo cifrado.");
+                    throw new System.TimeoutException("Tiempo de espera agotado leyendo datos del flujo cifrado.");
 
                 return await readTask.ConfigureAwait(false);
             }
@@ -574,3 +574,6 @@ namespace ONKOS.Service
         }
     }
 }
+```[cite: 42]
+
+Compila `ONKOS.Service` y dime si ya queda limpio.
