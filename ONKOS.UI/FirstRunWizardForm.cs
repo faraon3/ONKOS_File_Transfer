@@ -15,6 +15,7 @@ namespace ONKOS.UI
         private readonly TextBox _txtName;
         private readonly ComboBox _cmbArea;
         private readonly TextBox _txtFolder;
+        private readonly Label _lblError;
         private readonly Button _btnNextOrFinish;
         private readonly Button _btnBack;
         private readonly Panel _pnlStep1;
@@ -31,7 +32,7 @@ namespace ONKOS.UI
             Text = UiResources.AppTitle;
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96F, 96F);
-            Size = new Size(420, 270);
+            Size = new Size(420, 290);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -42,11 +43,11 @@ namespace ONKOS.UI
             Font = ThemeManager.BodyFont;
 
             _pnlStep1 = new Panel { Dock = DockStyle.Fill, BackColor = p.WindowBg };
-            var lblName = new Label { Text = "Nombre", Font = ThemeManager.SecondaryFont, ForeColor = p.TextSecondary, Location = new Point(20, 24), AutoSize = true };
-            _txtName = new TextBox { Location = new Point(20, 46), Size = new Size(360, 28), BackColor = p.SurfaceBg, ForeColor = p.TextPrimary, BorderStyle = BorderStyle.FixedSingle };
+            var lblName = new Label { Text = "Nombre completo", Font = ThemeManager.SecondaryFont, ForeColor = p.TextSecondary, Location = new Point(20, 20), AutoSize = true };
+            _txtName = new TextBox { Location = new Point(20, 42), Size = new Size(360, 28), BackColor = p.SurfaceBg, ForeColor = p.TextPrimary, BorderStyle = BorderStyle.FixedSingle, TabStop = true };
 
-            var lblArea = new Label { Text = "Área", Font = ThemeManager.SecondaryFont, ForeColor = p.TextSecondary, Location = new Point(20, 86), AutoSize = true };
-            _cmbArea = new ComboBox { Location = new Point(20, 108), Size = new Size(360, 28), DropDownStyle = ComboBoxStyle.DropDown, BackColor = p.SurfaceBg, ForeColor = p.TextPrimary };
+            var lblArea = new Label { Text = "Área o departamento", Font = ThemeManager.SecondaryFont, ForeColor = p.TextSecondary, Location = new Point(20, 82), AutoSize = true };
+            _cmbArea = new ComboBox { Location = new Point(20, 104), Size = new Size(360, 28), DropDownStyle = ComboBoxStyle.DropDown, BackColor = p.SurfaceBg, ForeColor = p.TextPrimary, TabStop = true };
             foreach (string a in UserProfileStore.GetConfiguredAreas())
                 _cmbArea.Items.Add(a);
             if (_cmbArea.Items.Count > 0)
@@ -55,17 +56,18 @@ namespace ONKOS.UI
             _pnlStep1.Controls.AddRange(new Control[] { lblName, _txtName, lblArea, _cmbArea });
 
             _pnlStep2 = new Panel { Dock = DockStyle.Fill, BackColor = p.WindowBg, Visible = false };
-            var lblFolder = new Label { Text = "Carpeta de recibidos", Font = ThemeManager.SecondaryFont, ForeColor = p.TextSecondary, Location = new Point(20, 38), AutoSize = true };
+            var lblFolder = new Label { Text = "Carpeta de recibidos", Font = ThemeManager.SecondaryFont, ForeColor = p.TextSecondary, Location = new Point(20, 34), AutoSize = true };
             _txtFolder = new TextBox
             {
                 Text = AppSettingsStore.GetInboxFolder(),
-                Location = new Point(20, 62),
+                Location = new Point(20, 58),
                 Size = new Size(272, 28),
                 BackColor = p.SurfaceBg,
                 ForeColor = p.TextPrimary,
-                BorderStyle = BorderStyle.FixedSingle
+                BorderStyle = BorderStyle.FixedSingle,
+                TabStop = true
             };
-            var btnBrowse = new Button { Text = "Elegir", Size = new Size(80, 28), Location = new Point(300, 62) };
+            var btnBrowse = new Button { Text = "Elegir", Size = new Size(80, 28), Location = new Point(300, 58), TabStop = true };
             ThemeManager.ConfigureSmoothButton(btnBrowse, p, ButtonVariant.Secondary, 10);
             btnBrowse.Click += (s, e) =>
             {
@@ -78,11 +80,24 @@ namespace ONKOS.UI
             };
             _pnlStep2.Controls.AddRange(new Control[] { lblFolder, _txtFolder, btnBrowse });
 
-            _btnBack = new Button { Text = "Atrás", Size = new Size(90, 34), Location = new Point(192, 182), Visible = false };
-            ThemeManager.ConfigureSmoothButton(_btnBack, p, ButtonVariant.Secondary, 10);
-            _btnBack.Click += (s, e) => SetStep(0);
+            _lblError = new Label
+            {
+                Text = string.Empty,
+                Font = ThemeManager.SecondaryFont,
+                ForeColor = p.StatusError,
+                Location = new Point(20, 152),
+                Size = new Size(360, 24)
+            };
 
-            _btnNextOrFinish = new Button { Text = "Siguiente", Size = new Size(96, 34), Location = new Point(284, 182) };
+            _btnBack = new Button { Text = "Atrás", Size = new Size(90, 34), Location = new Point(192, 196), Visible = false, TabStop = true };
+            ThemeManager.ConfigureSmoothButton(_btnBack, p, ButtonVariant.Secondary, 10);
+            _btnBack.Click += (s, e) =>
+            {
+                _lblError.Text = string.Empty;
+                SetStep(0);
+            };
+
+            _btnNextOrFinish = new Button { Text = "Siguiente", Size = new Size(96, 34), Location = new Point(284, 196), TabStop = true };
             ThemeManager.ConfigureSmoothButton(_btnNextOrFinish, p, ButtonVariant.Primary, 10);
             _btnNextOrFinish.Click += BtnNextOrFinish_Click;
 
@@ -99,7 +114,11 @@ namespace ONKOS.UI
             };
 
             AcceptButton = _btnNextOrFinish;
-            Controls.AddRange(new Control[] { _pnlStep1, _pnlStep2, _btnBack, _btnNextOrFinish });
+            Controls.AddRange(new Control[] { _pnlStep1, _pnlStep2, _lblError, _btnBack, _btnNextOrFinish });
+            _lblError.BringToFront();
+            _btnBack.BringToFront();
+            _btnNextOrFinish.BringToFront();
+
             Load += (s, e) =>
             {
                 PreloadExistingProfile();
@@ -134,14 +153,26 @@ namespace ONKOS.UI
 
         private void BtnNextOrFinish_Click(object sender, EventArgs e)
         {
+            _lblError.Text = string.Empty;
+
             if (_step == 0)
             {
                 string cleanName = UserProfileStore.SanitizeField(_txtName.Text);
-                if (string.IsNullOrWhiteSpace(cleanName))
+                if (string.IsNullOrWhiteSpace(cleanName) || UserProfileStore.IsIgnoredSystemName(cleanName))
                 {
+                    _lblError.Text = "Ingresa un nombre válido para identificarte en la red.";
                     _txtName.Focus();
                     return;
                 }
+
+                string cleanArea = UserProfileStore.SanitizeField(_cmbArea.Text);
+                if (string.IsNullOrWhiteSpace(cleanArea))
+                {
+                    _lblError.Text = "Selecciona o escribe tu área o departamento.";
+                    _cmbArea.Focus();
+                    return;
+                }
+
                 SetStep(1);
                 return;
             }
@@ -176,6 +207,8 @@ namespace ONKOS.UI
             catch (Exception ex)
             {
                 FileLogger.Instance.Warn("UI.Wizard", $"Error guardando perfil inicial ({ex.Message}).");
+                _lblError.Text = ex.Message;
+                ModernAlertDialog.ShowError(this, "No se pudo guardar la configuración", ex.Message);
             }
         }
     }
