@@ -1,25 +1,139 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Text;
 using ONKOS.Core.Logging;
 
 namespace ONKOS.Core.Storage
 {
     public static class PathAndAclHelper
     {
+        private const long MinFreeSpaceMarginBytes = 50L * 1024L * 1024L;
+
         public static string RootDataDirectory => @"C:\ProgramData\ONKOS";
+        public static string BaseDataFolder => RootDataDirectory;
         public static string SecurityDirectory => Path.Combine(RootDataDirectory, "security");
+        public static string LogsFolder => Path.Combine(RootDataDirectory, "logs");
         public static string InboxDirectory => Path.Combine(RootDataDirectory, "Inbox");
+        public static string DefaultInboxFolder => InboxDirectory;
+
+        public static string ProfileFilePath => Path.Combine(RootDataDirectory, "perfil.txt");
+        public static string SettingsFilePath => Path.Combine(RootDataDirectory, "ruta_recibidos.txt");
+        public static string ContactsFilePath => Path.Combine(RootDataDirectory, "contactos.tsv");
+        public static string HistoryFilePath => Path.Combine(RootDataDirectory, "historial_transferencias.tsv");
+        public static string UnseenReceivedFilePath => Path.Combine(RootDataDirectory, "recibidos_no_vistos.txt");
 
         public static void EnsureSecureDirectories()
         {
             Directory.CreateDirectory(RootDataDirectory);
             Directory.CreateDirectory(SecurityDirectory);
+            Directory.CreateDirectory(LogsFolder);
             Directory.CreateDirectory(InboxDirectory);
 
             ApplySecurityDirectoryAcl(SecurityDirectory);
             ApplyInboxDirectoryAcl(InboxDirectory);
+        }
+
+        public static void EnsureBaseAndLogsFolders()
+        {
+            Directory.CreateDirectory(RootDataDirectory);
+            Directory.CreateDirectory(LogsFolder);
+            Directory.CreateDirectory(SecurityDirectory);
+            ApplySecurityDirectoryAcl(SecurityDirectory);
+        }
+
+        public static void EnsureInboxReady(string folderPath)
+        {
+            string target = string.IsNullOrWhiteSpace(folderPath)
+                ? DefaultInboxFolder
+                : Path.GetFullPath(folderPath.Trim());
+
+            Directory.CreateDirectory(target);
+            ApplyInboxDirectoryAcl(target);
+
+            try
+            {
+                string iconSource = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "recibidos.ico");
+                string localIcon = Path.Combine(target, "recibidos.ico");
+                if (File.Exists(iconSource))
+                {
+                    if (File.Exists(localIcon))
+                        File.SetAttributes(localIcon, FileAttributes.Normal);
+                    File.Copy(iconSource, localIcon, true);
+                    File.SetAttributes(localIcon, FileAttributes.Hidden | FileAttributes.System);
+                }
+
+                string iniPath = Path.Combine(target, "desktop.ini");
+                string iconRef = File.Exists(localIcon) ? "recibidos.ico,0" : (iconSource + ",0");
+                if (File.Exists(iniPath))
+                    File.SetAttributes(iniPath, FileAttributes.Normal);
+
+                File.WriteAllLines(iniPath, new[]
+                {
+                    "[.ShellClassInfo]",
+                    "IconResource=" + iconRef,
+                    "IconFile=" + iconRef,
+                    "IconIndex=0",
+                    "InfoTip=Carpeta de archivos recibidos por ONKOS File Transfer"
+                }, Encoding.Unicode);
+
+                File.SetAttributes(iniPath, FileAttributes.Hidden | FileAttributes.System);
+                var di = new DirectoryInfo(target);
+                di.Attributes = (di.Attributes | FileAttributes.ReadOnly) & ~FileAttributes.Normal;
+            }
+            catch
+            {
+            }
+        }
+
+        public static bool HasEnoughFreeSpace(string folderPath, long requiredBytes, out string reason)
+        {
+            reason = string.Empty;
+            try
+            {
+                string full = Path.GetFullPath(string.IsNullOrWhiteSpace(folderPath) ? DefaultInboxFolder : folderPath);
+                string root = Path.GetPathRoot(full);
+                if (string.IsNullOrWhiteSpace(root))
+                    return true;
+
+                var drive = new DriveInfo(root);
+                if (!drive.IsReady)
+                {
+                    reason = $"La unidad '{root}' no está lista.";
+                    return false;
+                }
+
+                long needed = Math.Max(0L, requiredBytes) + MinFreeSpaceMarginBytes;
+                if (drive.AvailableFreeSpace < needed)
+                {
+                    reason = $"Espacio insuficiente en {root}. Disponible: {drive.AvailableFreeSpace / (1024L * 1024L)} MB.";
+                    return false;
+                }
+
+                return true;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        public static bool IsCurrentProcessElevated()
+        {
+            try
+            {
+                using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+                {
+                    var principal = new WindowsPrincipal(identity);
+                    return principal.IsInRole(WindowsBuiltInRole.Administrator);
+                }
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public static void ApplySecurityDirectoryAcl(string directoryPath)
@@ -45,8 +159,6 @@ namespace ONKOS.Core.Storage
                 acl.AddAccessRule(new FileSystemAccessRule(adminsSid, FileSystemRights.FullControl, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
                 acl.AddAccessRule(new FileSystemAccessRule(localServiceSid, FileSystemRights.Modify, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
                 acl.AddAccessRule(new FileSystemAccessRule(networkServiceSid, FileSystemRights.Modify, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
-
-                // Usuarios estándar: solo lectura y ejecución (sin escritura ni borrado en seguridad)
                 acl.AddAccessRule(new FileSystemAccessRule(usersSid, FileSystemRights.ReadAndExecute, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
 
                 dirInfo.SetAccessControl(acl);
