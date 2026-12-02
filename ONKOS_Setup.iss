@@ -33,6 +33,7 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "{commonappdata}\ONKOS"; Permissions: users-modify
 Name: "{commonappdata}\ONKOS\logs"; Permissions: users-modify
 Name: "{commonappdata}\ONKOS\Inbox"; Permissions: users-modify
+Name: "{commonappdata}\ONKOS\security"
 
 [Files]
 Source: "ONKOS.UI\bin\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -50,10 +51,11 @@ Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 Name: "desktopicon"; Description: "Crear acceso directo en el &Escritorio"; GroupDescription: "Accesos directos adicionales:"
 
 [Run]
+Filename: "icacls.exe"; Parameters: """{commonappdata}\ONKOS\security"" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-19:(OI)(CI)M *S-1-5-32-545:(OI)(CI)RX"; Flags: runhidden
 Filename: "sc.exe"; Parameters: "stop {#MyServiceName}"; Flags: runhidden
 Filename: "sc.exe"; Parameters: "delete {#MyServiceName}"; Flags: runhidden
 Filename: "sc.exe"; Parameters: "create {#MyServiceName} binPath= ""{app}\Servicio\{#MyServiceExeName}"" obj= ""NT AUTHORITY\LocalService"" start= delayed-auto DisplayName= ""ONKOS Transfer Service"""; Flags: runhidden
-Filename: "sc.exe"; Parameters: "description {#MyServiceName} ""Servicio local cifrado (TLS 1.2+) de recepción de archivos de ONKOS en puerto TCP 5050."""; Flags: runhidden
+Filename: "sc.exe"; Parameters: "description {#MyServiceName} ""Servicio local cifrado (TLS 1.2) de recepción de archivos de ONKOS en puerto TCP 5050."""; Flags: runhidden
 Filename: "sc.exe"; Parameters: "failure {#MyServiceName} reset= 86400 actions= restart/5000/restart/5000/restart/5000"; Flags: runhidden
 Filename: "sc.exe"; Parameters: "start {#MyServiceName}"; Flags: runhidden
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""ONKOS Transfer TCP 5050"""; Flags: runhidden
