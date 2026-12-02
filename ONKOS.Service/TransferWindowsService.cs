@@ -574,6 +574,3 @@ namespace ONKOS.Service
         }
     }
 }
-```[cite: 42]
-
-Compila `ONKOS.Service` y dime si ya queda limpio.
