@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using ONKOS.Core.Storage;
@@ -32,51 +34,75 @@ namespace ONKOS.Core.Logging
             Write(LogLevel.Error, category, message, ex);
         }
 
+        private static Mutex OpenLogMutex(string name, out bool createdNew)
+        {
+            var security = new MutexSecurity();
+            var authUsers = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
+            security.AddAccessRule(new MutexAccessRule(authUsers, MutexRights.FullControl, AccessControlType.Allow));
+
+            try
+            {
+                return new Mutex(false, name, out createdNew, security);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                createdNew = false;
+                return Mutex.OpenExisting(name, MutexRights.Synchronize | MutexRights.Modify);
+            }
+        }
+
         public void Write(LogLevel level, string category, string message, Exception ex)
         {
-            string mutexName = @"Global\ONKOS_Log_Lock";
+            const string mutexName = @"Global\ONKOS_Log_Lock";
             bool createdNew;
-            using (var mutex = new Mutex(false, mutexName, out createdNew))
+            Mutex mutex = null;
+            bool acquired = false;
+
+            try
             {
-                bool acquired = false;
-                try
+                mutex = OpenLogMutex(mutexName, out createdNew);
+                acquired = mutex.WaitOne(TimeSpan.FromSeconds(5));
+
+                lock (_sync)
                 {
-                    acquired = mutex.WaitOne(TimeSpan.FromSeconds(5));
-                    lock (_sync)
-                    {
-                        PathAndAclHelper.EnsureBaseAndLogsFolders();
-                        string logPath = GetCurrentLogFilePath();
-                        RotateIfNeeded(logPath);
+                    Directory.CreateDirectory(PathAndAclHelper.RootDataDirectory);
+                    Directory.CreateDirectory(LogsFolder);
 
-                        string cleanCat = Sanitize(category);
-                        string cleanMsg = Sanitize(message);
-                        string detail = ex == null
-                            ? string.Empty
-                            : $" | {ex.GetType().Name}: {Sanitize(ex.Message)}";
+                    string logPath = GetCurrentLogFilePath();
+                    RotateIfNeeded(logPath);
 
-                        string line = string.Format(
-                            CultureInfo.InvariantCulture,
-                            "{0:yyyy-MM-dd HH:mm:ss.fff} [{1}] [{2}] {3}{4}",
-                            DateTime.Now,
-                            level.ToString().ToUpperInvariant(),
-                            cleanCat,
-                            cleanMsg,
-                            detail);
+                    string cleanCat = Sanitize(category);
+                    string cleanMsg = Sanitize(message);
+                    string detail = ex == null
+                        ? string.Empty
+                        : $" | {ex.GetType().Name}: {Sanitize(ex.Message)}";
 
-                        AtomicFileStore.AppendLine(logPath, line, mutexName);
-                    }
+                    string line = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0:yyyy-MM-dd HH:mm:ss.fff} [{1}] [{2}] {3}{4}",
+                        DateTime.Now,
+                        level.ToString().ToUpperInvariant(),
+                        cleanCat,
+                        cleanMsg,
+                        detail);
+
+                    AtomicFileStore.AppendLine(logPath, line, mutexName);
                 }
-                catch (Exception writeEx)
+            }
+            catch (Exception writeEx)
+            {
+                System.Diagnostics.Trace.TraceError("FileLogger error: " + writeEx.Message);
+            }
+            finally
+            {
+                if (acquired && mutex != null)
                 {
-                    System.Diagnostics.Trace.TraceError("FileLogger error: " + writeEx.Message);
+                    try { mutex.ReleaseMutex(); }
+                    catch (ApplicationException) { }
                 }
-                finally
+                if (mutex != null)
                 {
-                    if (acquired)
-                    {
-                        try { mutex.ReleaseMutex(); }
-                        catch (ApplicationException) { }
-                    }
+                    mutex.Dispose();
                 }
             }
         }
