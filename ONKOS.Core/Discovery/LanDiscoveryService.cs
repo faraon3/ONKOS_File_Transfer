@@ -66,10 +66,10 @@ namespace ONKOS.Core.Discovery
             if (delta.TotalSeconds < 10)
                 return "en línea";
             if (delta.TotalMinutes < 1)
-                return $"visto hace {(int)delta.TotalSeconds}s";
+                return \$"visto hace {(int)delta.TotalSeconds}s";
             if (delta.TotalHours < 1)
-                return $"visto hace {(int)delta.TotalMinutes}m";
-            return $"visto hace {(int)delta.TotalHours}h";
+                return \$"visto hace {(int)delta.TotalMinutes}m";
+            return \$"visto hace {(int)delta.TotalHours}h";
         }
 
         public string GetLocalIPv4Cached()
@@ -135,7 +135,7 @@ namespace ONKOS.Core.Discovery
             }
             catch (Exception ex)
             {
-                FileLogger.Instance.Warn("Discovery.Net", $"Error detectando adaptadores de red ({ex.Message}).");
+                FileLogger.Instance.Warn("Discovery.Net", \$"Error detectando adaptadores de red ({ex.Message}).");
             }
 
             return list;
@@ -156,6 +156,28 @@ namespace ONKOS.Core.Discovery
             return new IPAddress(bcast);
         }
 
+        private void RunSafeBackgroundTask(string tag, Func<Task> action, CancellationToken token)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await action().ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+                catch (Exception ex)
+                {
+                    if (_running && !token.IsCancellationRequested)
+                        FileLogger.Instance.Warn(tag, \$"Error en tarea de descubrimiento ({ex.Message}).");
+                }
+            }, token);
+        }
+
         public void Start(PeerInfo localProfile)
         {
             _localProfile = localProfile;
@@ -165,7 +187,7 @@ namespace ONKOS.Core.Discovery
             }
             catch (Exception ex)
             {
-                FileLogger.Instance.Warn("Discovery.Init", $"No se pudo leer huella local ({ex.Message}).");
+                FileLogger.Instance.Warn("Discovery.Init", \$"No se pudo leer huella local ({ex.Message}).");
                 _localFingerprint = string.Empty;
             }
 
@@ -176,6 +198,7 @@ namespace ONKOS.Core.Discovery
 
             _cts = new CancellationTokenSource();
             _running = true;
+            CancellationToken token = _cts.Token;
 
             try
             {
@@ -184,12 +207,13 @@ namespace ONKOS.Core.Discovery
                 _listener.EnableBroadcast = true;
                 _listener.Client.Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort));
 
-                _ = Task.Run(() => ListenLoopAsync(_cts.Token));
-                _ = Task.Run(() => AnnounceLoopAsync(_cts.Token));
-                _ = Task.Run(() => PresenceLoopAsync(_cts.Token));
+                RunSafeBackgroundTask("Discovery.Listen", () => ListenLoopAsync(token), token);
+                RunSafeBackgroundTask("Discovery.Announce", () => AnnounceLoopAsync(token), token);
+                RunSafeBackgroundTask("Discovery.Presence", () => PresenceLoopAsync(token), token);
             }
             catch (Exception ex)
             {
+                _running = false;
                 FileLogger.Instance.Error("Discovery.Start", "Error iniciando servicio de descubrimiento UDP.", ex);
             }
         }
@@ -197,7 +221,21 @@ namespace ONKOS.Core.Discovery
         public void UpdateLocalProfile(PeerInfo profile)
         {
             _localProfile = profile;
-            _ = Task.Run(() => BroadcastOnceAsync());
+            CancellationToken token = _cts?.Token ?? CancellationToken.None;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await BroadcastOnceAsync().ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (Exception ex)
+                {
+                    FileLogger.Instance.Warn("Discovery.Broadcast", \$"Error anunciando actualización de perfil ({ex.Message}).");
+                }
+            }, token);
         }
 
         private void LoadInitialContacts()
@@ -350,229 +388,11 @@ namespace ONKOS.Core.Discovery
             {
                 try
                 {
-                    UdpReceiveResult res = await _listener.ReceiveAsync().ConfigureAwait(false);
+                    UdpClient listener = _listener;
+                    if (listener == null)
+                        break;
+
+                    UdpReceiveResult res = await listener.ReceiveAsync().ConfigureAwait(false);
                     string text = Encoding.UTF8.GetString(res.Buffer);
                     string[] parts = text.Split('|');
-                    if (parts.Length < 4 || !string.Equals(parts[0], MagicPrefix, StringComparison.Ordinal))
-                        continue;
-
-                    string fp = parts.Length > 1 ? parts[1].Trim() : string.Empty;
-                    string name = parts.Length > 2 ? parts[2].Trim() : string.Empty;
-                    string area = parts.Length > 3 ? parts[3].Trim() : string.Empty;
-                    string machine = parts.Length > 4 ? parts[4].Trim() : string.Empty;
-
-                    string sourceIp = (res.RemoteEndPoint != null && res.RemoteEndPoint.Address != null)
-                        ? res.RemoteEndPoint.Address.ToString()
-                        : string.Empty;
-
-                    UpsertPeer(name, area, sourceIp, machine, fp);
-                }
-                catch (ObjectDisposedException)
-                {
-                    break;
-                }
-                catch (SocketException ex)
-                {
-                    if (_running && !token.IsCancellationRequested)
-                        FileLogger.Instance.Warn("Discovery.Listen", $"Error de socket UDP ({ex.Message}).");
-                    await Task.Delay(500, token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    if (_running && !token.IsCancellationRequested)
-                        FileLogger.Instance.Warn("Discovery.Listen", $"Error procesando anuncio UDP ({ex.Message}).");
-                }
-            }
-        }
-
-        private async Task AnnounceLoopAsync(CancellationToken token)
-        {
-            while (!token.IsCancellationRequested && _running)
-            {
-                await BroadcastOnceAsync().ConfigureAwait(false);
-                try
-                {
-                    await Task.Delay(AnnounceIntervalMs, token).ConfigureAwait(false);
-                }
-                catch (TaskCanceledException)
-                {
-                    break;
-                }
-            }
-        }
-
-        public async Task BroadcastOnceAsync()
-        {
-            try
-            {
-                if (_localProfile == null ||
-                    string.IsNullOrWhiteSpace(_localProfile.FullName) ||
-                    UserProfileStore.IsIgnoredSystemName(_localProfile.FullName))
-                {
-                    return;
-                }
-
-                string payload = string.Join("|",
-                    MagicPrefix,
-                    _localFingerprint ?? string.Empty,
-                    UserProfileStore.SanitizeField(_localProfile.FullName),
-                    UserProfileStore.SanitizeField(_localProfile.Area),
-                    UserProfileStore.SanitizeField(Environment.MachineName));
-
-                byte[] bytes = Encoding.UTF8.GetBytes(payload);
-                List<SubnetInfo> subnets = DetectActiveLanSubnets();
-
-                using (var sender = new UdpClient(AddressFamily.InterNetwork))
-                {
-                    sender.EnableBroadcast = true;
-                    foreach (SubnetInfo sub in subnets)
-                    {
-                        try
-                        {
-                            await sender.SendAsync(bytes, bytes.Length, new IPEndPoint(sub.BroadcastAddress, DiscoveryPort)).ConfigureAwait(false);
-                        }
-                        catch (SocketException ex)
-                        {
-                            FileLogger.Instance.Warn("Discovery.Broadcast", $"Fallo enviando anuncio en {sub.BroadcastAddress} ({ex.Message}).");
-                        }
-                    }
-
-                    try
-                    {
-                        await sender.SendAsync(bytes, bytes.Length, new IPEndPoint(IPAddress.Broadcast, DiscoveryPort)).ConfigureAwait(false);
-                    }
-                    catch (SocketException)
-                    {
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                FileLogger.Instance.Warn("Discovery.Broadcast", $"Error general en anuncio UDP ({ex.Message}).");
-            }
-        }
-
-        private async Task PresenceLoopAsync(CancellationToken token)
-        {
-            Dictionary<string, bool> lastOnline = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-
-            while (!token.IsCancellationRequested && _running)
-            {
-                try
-                {
-                    List<PeerInfo> snapshot;
-                    lock (_sync)
-                    {
-                        snapshot = _peersByKey.Values.ToList();
-                    }
-
-                    var sem = new SemaphoreSlim(8);
-                    var checks = new List<Task>();
-
-                    foreach (PeerInfo p in snapshot)
-                    {
-                        if (string.IsNullOrWhiteSpace(p.IPv4))
-                            continue;
-
-                        checks.Add(Task.Run(async () =>
-                        {
-                            await sem.WaitAsync(token).ConfigureAwait(false);
-                            try
-                            {
-                                bool open = await ProbeTcpPortAsync(p.IPv4, TransferPort, 900, token).ConfigureAwait(false);
-                                if (open)
-                                {
-                                    lock (_sync)
-                                    {
-                                        string key = PeerContactsStore.BuildContactKey(p);
-                                        if (_peersByKey.TryGetValue(key, out PeerInfo current))
-                                            current.LastSeenUtc = DateTime.UtcNow;
-                                    }
-                                }
-                            }
-                            finally
-                            {
-                                sem.Release();
-                            }
-                        }, token));
-                    }
-
-                    await Task.WhenAll(checks).ConfigureAwait(false);
-
-                    bool statusChanged = false;
-                    lock (_sync)
-                    {
-                        foreach (var kv in _peersByKey)
-                        {
-                            bool nowOnline = IsPeerOnline(kv.Value);
-                            if (!lastOnline.TryGetValue(kv.Key, out bool prev) || prev != nowOnline)
-                            {
-                                lastOnline[kv.Key] = nowOnline;
-                                statusChanged = true;
-                            }
-                        }
-                    }
-
-                    if (statusChanged)
-                        PeersUpdated?.Invoke();
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    FileLogger.Instance.Warn("Discovery.Presence", $"Error comprobando presencia ({ex.Message}).");
-                }
-
-                try
-                {
-                    await Task.Delay(PresenceCheckIntervalMs, token).ConfigureAwait(false);
-                }
-                catch (TaskCanceledException)
-                {
-                    break;
-                }
-            }
-        }
-
-        private static async Task<bool> ProbeTcpPortAsync(string host, int port, int timeoutMs, CancellationToken token)
-        {
-            try
-            {
-                using (var client = new TcpClient())
-                {
-                    Task connectTask = client.ConnectAsync(host, port);
-                    Task delayTask = Task.Delay(timeoutMs, token);
-                    Task completed = await Task.WhenAny(connectTask, delayTask).ConfigureAwait(false);
-                    if (completed != connectTask || !client.Connected)
-                        return false;
-
-                    await connectTask.ConfigureAwait(false);
-                    return client.Connected;
-                }
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        public void Dispose()
-        {
-            _running = false;
-            try { _cts?.Cancel(); }
-            catch (ObjectDisposedException) { }
-            try { _listener?.Close(); }
-            catch (SocketException) { }
-            try { _listener?.Dispose(); }
-            catch (ObjectDisposedException) { }
-            try { _cts?.Dispose(); }
-            catch (ObjectDisposedException) { }
-        }
-    }
-}
+                    if (parts.Length < 4 || !string.Equals(parts[0], MagicPrefix,
