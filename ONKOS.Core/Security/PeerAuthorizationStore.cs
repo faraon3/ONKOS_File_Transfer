@@ -269,7 +269,7 @@ namespace ONKOS.Core.Security
                 }
                 catch (Exception ex)
                 {
-                    FileLogger.Instance.Warn("Security.Auth", \$"Aviso guardando destino conocido ({ex.Message}).");
+                    FileLogger.Instance.Warn("Security.Auth", $"Aviso guardando destino conocido ({ex.Message}).");
                 }
 
                 return true;
@@ -347,7 +347,7 @@ namespace ONKOS.Core.Security
             }
             catch (Exception ex)
             {
-                FileLogger.Instance.Warn("Security.Auth", \$"No se pudo leer lista de equipos autorizados ({ex.Message}).");
+                FileLogger.Instance.Warn("Security.Auth", $"No se pudo leer lista de equipos autorizados ({ex.Message}).");
             }
 
             return result;
@@ -428,7 +428,7 @@ namespace ONKOS.Core.Security
             }
             catch (Exception ex)
             {
-                FileLogger.Instance.Warn("Security.Auth", \$"No se pudo leer destinos conocidos ({ex.Message}).");
+                FileLogger.Instance.Warn("Security.Auth", $"No se pudo leer destinos conocidos ({ex.Message}).");
             }
 
             return result;
@@ -489,7 +489,7 @@ namespace ONKOS.Core.Security
         private static string EscapeField(string value)
         {
             return (value ?? string.Empty)
-                .Replace("\\", "\\\\")
+                .Replace(@"\", @"\\")
                 .Replace("\t", " ")
                 .Replace("\r", " ")
                 .Replace("\n", " ");
@@ -497,7 +497,7 @@ namespace ONKOS.Core.Security
 
         private static string UnescapeField(string value)
         {
-            return (value ?? string.Empty).Replace("\\\\", "\\");
+            return (value ?? string.Empty).Replace(@"\\", @"\");
         }
     }
 }
