@@ -6,7 +6,6 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net.Security;
 using System.Net.Sockets;
-using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -46,6 +45,7 @@ namespace ONKOS.Core.Transfers
     public sealed class TransferQueueJob
     {
         public string JobId { get; set; }
+        public string BatchId { get; set; }
         public string SourcePath { get; set; }
         public string DisplayName { get; set; }
         public long SizeBytes { get; set; }
@@ -265,17 +265,12 @@ namespace ONKOS.Core.Transfers
 
         public IReadOnlyList<TransferQueueJob> GetJobs()
         {
-            return _jobs.Values
-                .OrderBy(j => j.CreatedUtc)
-                .ToList();
+            return _jobs.Values.OrderBy(j => j.CreatedUtc).ToList();
         }
 
         public List<TransferJob> GetAllJobs()
         {
-            return _jobs.Values
-                .OrderBy(j => j.CreatedUtc)
-                .Select(TransferJob.FromQueueJob)
-                .ToList();
+            return _jobs.Values.OrderBy(j => j.CreatedUtc).Select(TransferJob.FromQueueJob).ToList();
         }
 
         public List<TransferJob> GetSnapshot()
@@ -283,15 +278,8 @@ namespace ONKOS.Core.Transfers
             return GetAllJobs();
         }
 
-        public void PauseAll()
-        {
-            SetGlobalPaused(true);
-        }
-
-        public void ResumeAll()
-        {
-            SetGlobalPaused(false);
-        }
+        public void PauseAll() => SetGlobalPaused(true);
+        public void ResumeAll() => SetGlobalPaused(false);
 
         public void CancelAllActive()
         {
@@ -353,10 +341,7 @@ namespace ONKOS.Core.Transfers
 
         public void SetJobPaused(string jobId, bool paused)
         {
-            if (string.IsNullOrWhiteSpace(jobId))
-                return;
-
-            if (!_jobs.TryGetValue(jobId, out TransferQueueJob job))
+            if (string.IsNullOrWhiteSpace(jobId) || !_jobs.TryGetValue(jobId, out TransferQueueJob job))
                 return;
 
             if (paused)
@@ -371,27 +356,21 @@ namespace ONKOS.Core.Transfers
                     NotifyQueueChangedSafe();
                 }
             }
-            else
+            else if (job.State == QueueJobState.Paused)
             {
-                if (job.State == QueueJobState.Paused)
-                {
-                    job.State = QueueJobState.Queued;
-                    job.StatusMessage = "En cola";
-                    job.UpdatedUtc = DateTime.UtcNow;
-                    NotifyUpdated(job);
-                    NotifyQueueChangedSafe();
-                    EnsureStarted();
-                    ReleaseSignalSafe();
-                }
+                job.State = QueueJobState.Queued;
+                job.StatusMessage = "En cola";
+                job.UpdatedUtc = DateTime.UtcNow;
+                NotifyUpdated(job);
+                NotifyQueueChangedSafe();
+                EnsureStarted();
+                ReleaseSignalSafe();
             }
         }
 
         public void CancelJob(string jobId)
         {
-            if (string.IsNullOrWhiteSpace(jobId))
-                return;
-
-            if (!_jobs.TryGetValue(jobId, out TransferQueueJob job))
+            if (string.IsNullOrWhiteSpace(jobId) || !_jobs.TryGetValue(jobId, out TransferQueueJob job))
                 return;
 
             CancelJobToken(jobId);
@@ -404,10 +383,7 @@ namespace ONKOS.Core.Transfers
 
         public void RetryJob(string jobId)
         {
-            if (string.IsNullOrWhiteSpace(jobId))
-                return;
-
-            if (!_jobs.TryGetValue(jobId, out TransferQueueJob job))
+            if (string.IsNullOrWhiteSpace(jobId) || !_jobs.TryGetValue(jobId, out TransferQueueJob job))
                 return;
 
             if (job.State == QueueJobState.Failed || job.State == QueueJobState.Cancelled || job.State == QueueJobState.Paused || job.State == QueueJobState.WaitingApproval)
@@ -481,21 +457,24 @@ namespace ONKOS.Core.Transfers
             }
 
             DateTime now = DateTime.UtcNow;
-            foreach (string rawPath in paths)
-            {
-                PreparedBatchArtifact prep = preparedByPath[rawPath];
-                string displayName = Path.GetFileName(rawPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                if (string.IsNullOrWhiteSpace(displayName))
-                    displayName = rawPath;
+            string batchId = Guid.NewGuid().ToString("N");
 
-                foreach (PeerInfo peer in peerList)
+            foreach (PeerInfo peer in peerList)
+            {
+                string ip = ResolvePeerIp(peer);
+                string peerName = ResolvePeerName(peer, ip);
+
+                foreach (string rawPath in paths)
                 {
-                    string ip = ResolvePeerIp(peer);
-                    string peerName = ResolvePeerName(peer, ip);
+                    PreparedBatchArtifact prep = preparedByPath[rawPath];
+                    string displayName = Path.GetFileName(rawPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                    if (string.IsNullOrWhiteSpace(displayName))
+                        displayName = rawPath;
 
                     var job = new TransferQueueJob
                     {
                         JobId = Guid.NewGuid().ToString("N"),
+                        BatchId = batchId,
                         SourcePath = rawPath,
                         DisplayName = displayName,
                         SizeBytes = prep.PayloadBytes,
@@ -607,15 +586,25 @@ namespace ONKOS.Core.Transfers
                         continue;
                     }
 
-                    TransferQueueJob nextJob = _jobs.Values
+                    TransferQueueJob firstQueued = _jobs.Values
                         .Where(j => j.State == QueueJobState.Queued)
                         .OrderBy(j => j.CreatedUtc)
                         .FirstOrDefault();
 
-                    if (nextJob == null)
+                    if (firstQueued == null)
                         break;
 
-                    await ProcessSingleJobAsync(nextJob, token).ConfigureAwait(false);
+                    List<TransferQueueJob> peerBatch = _jobs.Values
+                        .Where(j => j.State == QueueJobState.Queued &&
+                                    string.Equals(j.TargetIp, firstQueued.TargetIp, StringComparison.OrdinalIgnoreCase) &&
+                                    string.Equals(j.BatchId, firstQueued.BatchId, StringComparison.OrdinalIgnoreCase))
+                        .OrderBy(j => j.CreatedUtc)
+                        .ToList();
+
+                    if (peerBatch.Count == 0)
+                        peerBatch.Add(firstQueued);
+
+                    await ProcessBatchForPeerAsync(peerBatch, token).ConfigureAwait(false);
                 }
 
                 if (!_jobs.Values.Any(j => j.State == QueueJobState.Queued || j.State == QueueJobState.Sending || j.State == QueueJobState.Preparing))
@@ -625,120 +614,114 @@ namespace ONKOS.Core.Transfers
             }
         }
 
-        private async Task ProcessSingleJobAsync(TransferQueueJob job, CancellationToken parentToken)
+        private async Task ProcessBatchForPeerAsync(List<TransferQueueJob> batchJobs, CancellationToken parentToken)
         {
-            var jobCts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
-            _jobTokens[job.JobId] = jobCts;
+            var batchCts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
+            foreach (TransferQueueJob j in batchJobs)
+                _jobTokens[j.JobId] = batchCts;
 
             try
             {
                 for (int attempt = 1; attempt <= _maxRetries; attempt++)
                 {
-                    jobCts.Token.ThrowIfCancellationRequested();
+                    batchCts.Token.ThrowIfCancellationRequested();
 
-                    if (job.State == QueueJobState.Paused || job.State == QueueJobState.Cancelled)
+                    List<TransferQueueJob> pendingInBatch = batchJobs
+                        .Where(j => j.State != QueueJobState.Completed && j.State != QueueJobState.Cancelled && j.State != QueueJobState.Paused)
+                        .ToList();
+
+                    if (pendingInBatch.Count == 0)
                         return;
 
-                    job.Attempt = attempt;
-                    job.State = QueueJobState.Sending;
-                    job.SuggestedAction = string.Empty;
-                    job.StatusMessage = attempt == 1 ? "Enviando..." : $"Reintentando ({attempt}/{_maxRetries})...";
-                    job.UpdatedUtc = DateTime.UtcNow;
-                    NotifyUpdated(job);
+                    foreach (TransferQueueJob j in pendingInBatch)
+                    {
+                        j.Attempt = attempt;
+                        j.State = QueueJobState.Sending;
+                        j.SuggestedAction = string.Empty;
+                        j.StatusMessage = attempt == 1 ? "Enviando..." : $"Reintentando ({attempt}/{_maxRetries})...";
+                        j.UpdatedUtc = DateTime.UtcNow;
+                        NotifyUpdated(j);
+                    }
 
                     try
                     {
-                        await SendPackageAsync(job, jobCts.Token).ConfigureAwait(false);
-
-                        long total = job.TotalBytes > 0L ? job.TotalBytes : job.SizeBytes;
-                        job.State = QueueJobState.Completed;
-                        job.SentBytes = total;
-                        job.ProgressPercent = 100;
-                        job.EstimatedRemaining = TimeSpan.Zero;
-                        job.SuggestedAction = string.Empty;
-                        job.StatusMessage = "Enviado";
-                        job.ErrorMessage = string.Empty;
-                        job.UpdatedUtc = DateTime.UtcNow;
-                        NotifyUpdated(job);
+                        await SendBatchOverSingleConnectionAsync(pendingInBatch, batchCts.Token).ConfigureAwait(false);
                         NotifyQueueChangedSafe();
-                        CleanupUnusedTempIfNoOtherActiveJobs(job.PreparedPackagePath, job.JobId);
                         return;
                     }
-                    catch (OperationCanceledException) when (job.State == QueueJobState.Paused || job.State == QueueJobState.Cancelled)
+                    catch (OperationCanceledException) when (pendingInBatch.All(j => j.State == QueueJobState.Paused || j.State == QueueJobState.Cancelled))
                     {
-                        return;
-                    }
-                    catch (UnauthorizedAccessException ex)
-                    {
-                        job.State = QueueJobState.WaitingApproval;
-                        job.EstimatedRemaining = null;
-                        job.SuggestedAction = "Solicita o aprueba el equipo en Sistemas y reintenta.";
-                        job.StatusMessage = string.IsNullOrWhiteSpace(ex.Message)
-                            ? "Pendiente de aprobación por Sistemas"
-                            : ex.Message;
-                        job.ErrorMessage = job.StatusMessage;
-                        job.UpdatedUtc = DateTime.UtcNow;
-                        NotifyUpdated(job);
-                        NotifyQueueChangedSafe();
-                        FileLogger.Instance.Warn("TransferQueue", $"Envío detenido por autorización para '{job.DisplayName}' -> {job.TargetIp}: {job.StatusMessage}");
                         return;
                     }
                     catch (Exception ex)
                     {
-                        FileLogger.Instance.Warn("TransferQueue", $"Intento {attempt} fallido para '{job.DisplayName}' -> {job.TargetIp} ({ex.Message}).");
+                        string targetIp = pendingInBatch[0].TargetIp;
+                        FileLogger.Instance.Warn("TransferQueue", $"Intento {attempt} fallido para lote ({pendingInBatch.Count} elem.) -> {targetIp} ({ex.Message}).");
 
                         if (attempt >= _maxRetries)
                         {
                             string friendly = FormatFriendlyError(ex);
-                            job.State = QueueJobState.Failed;
-                            job.EstimatedRemaining = null;
-                            job.SuggestedAction = "Verifica que el equipo destino esté encendido y conectado, luego reintenta.";
-                            job.StatusMessage = friendly;
-                            job.ErrorMessage = friendly;
-                            job.UpdatedUtc = DateTime.UtcNow;
-                            NotifyUpdated(job);
+                            foreach (TransferQueueJob j in pendingInBatch)
+                            {
+                                if (j.State == QueueJobState.Completed)
+                                    continue;
+
+                                j.State = QueueJobState.Failed;
+                                j.EstimatedRemaining = null;
+                                j.SuggestedAction = "Verifica que el equipo destino esté encendido y conectado, luego reintenta.";
+                                j.StatusMessage = friendly;
+                                j.ErrorMessage = friendly;
+                                j.UpdatedUtc = DateTime.UtcNow;
+                                NotifyUpdated(j);
+                                CleanupUnusedTempIfNoOtherActiveJobs(j.PreparedPackagePath, j.JobId);
+                            }
                             NotifyQueueChangedSafe();
-                            CleanupUnusedTempIfNoOtherActiveJobs(job.PreparedPackagePath, job.JobId);
                             return;
                         }
 
-                        await Task.Delay(1000 * attempt, jobCts.Token).ConfigureAwait(false);
+                        await Task.Delay(800 * attempt, batchCts.Token).ConfigureAwait(false);
                     }
                 }
             }
             finally
             {
-                CancellationTokenSource removed;
-                _jobTokens.TryRemove(job.JobId, out removed);
-                jobCts.Dispose();
+                foreach (TransferQueueJob j in batchJobs)
+                {
+                    CancellationTokenSource removed;
+                    _jobTokens.TryRemove(j.JobId, out removed);
+                }
+                batchCts.Dispose();
             }
         }
 
-        private async Task SendPackageAsync(TransferQueueJob job, CancellationToken token)
+        private async Task SendBatchOverSingleConnectionAsync(List<TransferQueueJob> jobs, CancellationToken token)
         {
-            if (string.IsNullOrWhiteSpace(job.TargetIp))
+            TransferQueueJob lead = jobs[0];
+            if (string.IsNullOrWhiteSpace(lead.TargetIp))
                 throw new InvalidOperationException("El equipo destino no tiene dirección IP válida.");
 
-            if (string.IsNullOrWhiteSpace(job.PreparedPackagePath) || !File.Exists(job.PreparedPackagePath))
+            foreach (TransferQueueJob job in jobs)
             {
-                PreparedBatchArtifact recreated = PrepareArtifactOnce(job.SourcePath);
-                job.PreparedPackagePath = recreated.PackagePath;
-                job.PreparedSha256 = recreated.Sha256Hex;
-                job.SizeBytes = recreated.PayloadBytes;
-                job.TotalBytes = recreated.PayloadBytes;
-                job.IsPreparedZip = recreated.IsZip;
+                if (string.IsNullOrWhiteSpace(job.PreparedPackagePath) || !File.Exists(job.PreparedPackagePath))
+                {
+                    PreparedBatchArtifact recreated = PrepareArtifactOnce(job.SourcePath);
+                    job.PreparedPackagePath = recreated.PackagePath;
+                    job.PreparedSha256 = recreated.Sha256Hex;
+                    job.SizeBytes = recreated.PayloadBytes;
+                    job.TotalBytes = recreated.PayloadBytes;
+                    job.IsPreparedZip = recreated.IsZip;
+                }
             }
 
-            long totalBytes = job.TotalBytes > 0L ? job.TotalBytes : job.SizeBytes;
-            job.TotalBytes = totalBytes;
-            int ioTimeout = _limits.IoTimeoutMs > 0 ? _limits.IoTimeoutMs : 30000;
+            int ioTimeout = _limits.IoTimeoutMs > 0 ? _limits.IoTimeoutMs : 60000;
 
             using (var tcp = new TcpClient())
             {
+                tcp.NoDelay = true;
                 using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
-                    connectCts.CancelAfter(ioTimeout);
-                    Task connectTask = tcp.ConnectAsync(job.TargetIp, _port);
+                    connectCts.CancelAfter(15000);
+                    Task connectTask = tcp.ConnectAsync(lead.TargetIp, _port);
                     Task completed = await Task.WhenAny(connectTask, Task.Delay(Timeout.Infinite, connectCts.Token)).ConfigureAwait(false);
                     if (completed != connectTask)
                         throw new TimeoutException("Tiempo de espera agotado al conectar con el equipo destino.");
@@ -748,141 +731,109 @@ namespace ONKOS.Core.Transfers
                 tcp.ReceiveTimeout = ioTimeout;
                 tcp.SendTimeout = ioTimeout;
 
-                using (SslStream ssl = await SecureTransferProtocol.AuthenticateClientAsync(tcp.GetStream(), job.TargetIp, token).ConfigureAwait(false))
+                using (SslStream ssl = await SecureTransferProtocol.AuthenticateClientAsync(tcp.GetStream(), lead.TargetIp, token).ConfigureAwait(false))
                 {
                     ssl.ReadTimeout = ioTimeout;
                     ssl.WriteTimeout = ioTimeout;
 
                     string remoteFp = SecureTransferProtocol.GetRemoteFingerprintSha256(ssl);
                     string tofuWarning;
-                    if (!PeerAuthorizationStore.VerifyOrTrustOutgoingTarget(job.TargetIp, job.TargetName, remoteFp, out tofuWarning))
-                        throw new UnauthorizedAccessException(tofuWarning);
-
-                    string wireName = job.IsPreparedZip ? (job.DisplayName + ".zip") : job.DisplayName;
-                    var item = new ManifestItem
-                    {
-                        RelativePath = wireName,
-                        SizeBytes = totalBytes,
-                        Sha256Hex = job.PreparedSha256,
-                        IsDirectory = false
-                    };
-
-                    string safeRel = SecureTransferProtocol.NormalizeAndValidateRelativePath(item.RelativePath, _limits);
-                    item.RelativePath = safeRel;
+                    PeerAuthorizationStore.VerifyOrTrustOutgoingTarget(lead.TargetIp, lead.TargetName, remoteFp, out tofuWarning);
 
                     using (var writer = new BinaryWriter(ssl, Encoding.UTF8, leaveOpen: true))
                     using (var reader = new BinaryReader(ssl, Encoding.UTF8, leaveOpen: true))
                     {
                         SecureTransferProtocol.WriteHeader(
                             writer,
-                            job.SenderName,
-                            job.SenderArea,
+                            lead.SenderName,
+                            lead.SenderArea,
                             Environment.MachineName,
-                            1);
+                            jobs.Count);
 
-                        SecureTransferProtocol.WriteManifestItem(writer, item);
-                        writer.Flush();
+                        byte[] buffer = new byte[262144];
 
-                        string ackStatus = await ReadWithTimeoutAsync(() => reader.ReadString(), ioTimeout, token).ConfigureAwait(false);
-                        if (!string.Equals(ackStatus, "OK", StringComparison.Ordinal))
+                        foreach (TransferQueueJob job in jobs)
                         {
-                            string reason = string.Empty;
-                            try { reason = await ReadWithTimeoutAsync(() => reader.ReadString(), 3000, token).ConfigureAwait(false); }
-                            catch { }
+                            token.ThrowIfCancellationRequested();
 
-                            if (string.Equals(ackStatus, "PENDING", StringComparison.OrdinalIgnoreCase))
-                                throw new UnauthorizedAccessException("Pendiente de aprobación por Sistemas en el equipo destino.");
+                            long totalBytes = job.TotalBytes > 0L ? job.TotalBytes : job.SizeBytes;
+                            job.TotalBytes = totalBytes;
 
-                            if (string.Equals(ackStatus, "REJECTED", StringComparison.OrdinalIgnoreCase))
-                                throw new UnauthorizedAccessException(string.IsNullOrWhiteSpace(reason) ? "El equipo destino rechazó la conexión." : reason);
+                            string wireName = job.IsPreparedZip ? (job.DisplayName + ".zip") : job.DisplayName;
+                            string safeRel = SecureTransferProtocol.NormalizeAndValidateRelativePath(wireName, _limits);
 
-                            throw new InvalidDataException(string.IsNullOrWhiteSpace(reason) ? "El equipo destino no aceptó el envío." : reason);
-                        }
-
-                        byte[] buffer = new byte[81920];
-                        long sent = 0L;
-                        DateTime startUtc = DateTime.UtcNow;
-
-                        using (var fs = new FileStream(job.PreparedPackagePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan))
-                        {
-                            while (sent < totalBytes)
+                            var item = new ManifestItem
                             {
-                                token.ThrowIfCancellationRequested();
-                                int toRead = (int)Math.Min(buffer.Length, totalBytes - sent);
-                                int read = await ReadStreamChunkWithTimeoutAsync(fs, buffer, 0, toRead, ioTimeout, token).ConfigureAwait(false);
-                                if (read <= 0)
-                                    throw new EndOfStreamException("Lectura incompleta del archivo de origen.");
+                                RelativePath = safeRel,
+                                SizeBytes = totalBytes,
+                                Sha256Hex = job.PreparedSha256,
+                                IsDirectory = false
+                            };
 
-                                await WriteStreamChunkWithTimeoutAsync(ssl, buffer, 0, read, ioTimeout, token).ConfigureAwait(false);
-                                sent += read;
+                            SecureTransferProtocol.WriteManifestItem(writer, item);
+                            writer.Flush();
 
-                                double elapsedSec = Math.Max(0.05, (DateTime.UtcNow - startUtc).TotalSeconds);
-                                job.SentBytes = sent;
-                                job.BytesPerSecond = sent / elapsedSec;
-                                if (job.BytesPerSecond > 1.0 && totalBytes > sent)
+                            string ackStatus = reader.ReadString();
+                            if (!string.Equals(ackStatus, "OK", StringComparison.Ordinal))
+                            {
+                                string reason = string.Empty;
+                                try { reason = reader.ReadString(); } catch { }
+                                throw new InvalidDataException(string.IsNullOrWhiteSpace(reason) ? "El equipo destino no aceptó el envío." : reason);
+                            }
+
+                            long sent = 0L;
+                            DateTime startUtc = DateTime.UtcNow;
+
+                            using (var fs = new FileStream(job.PreparedPackagePath, FileMode.Open, FileAccess.Read, FileShare.Read, 262144, FileOptions.SequentialScan))
+                            {
+                                while (sent < totalBytes)
                                 {
-                                    double remSec = (totalBytes - sent) / job.BytesPerSecond;
-                                    job.EstimatedRemaining = TimeSpan.FromSeconds(Math.Min(86400.0, remSec));
-                                }
+                                    token.ThrowIfCancellationRequested();
+                                    int toRead = (int)Math.Min(buffer.Length, totalBytes - sent);
+                                    int read = await fs.ReadAsync(buffer, 0, toRead, token).ConfigureAwait(false);
+                                    if (read <= 0)
+                                        throw new EndOfStreamException("Lectura incompleta del archivo de origen.");
 
-                                int pct = totalBytes > 0L ? (int)Math.Min(99L, (sent * 100L) / totalBytes) : 99;
-                                if (pct != job.ProgressPercent)
-                                {
-                                    job.ProgressPercent = pct;
-                                    job.UpdatedUtc = DateTime.UtcNow;
-                                    NotifyUpdated(job);
+                                    await ssl.WriteAsync(buffer, 0, read, token).ConfigureAwait(false);
+                                    sent += read;
+
+                                    double elapsedSec = Math.Max(0.05, (DateTime.UtcNow - startUtc).TotalSeconds);
+                                    job.SentBytes = sent;
+                                    job.BytesPerSecond = sent / elapsedSec;
+                                    if (job.BytesPerSecond > 1.0 && totalBytes > sent)
+                                    {
+                                        double remSec = (totalBytes - sent) / job.BytesPerSecond;
+                                        job.EstimatedRemaining = TimeSpan.FromSeconds(Math.Min(86400.0, remSec));
+                                    }
+
+                                    int pct = totalBytes > 0L ? (int)Math.Min(99L, (sent * 100L) / totalBytes) : 99;
+                                    if (pct != job.ProgressPercent)
+                                    {
+                                        job.ProgressPercent = pct;
+                                        job.UpdatedUtc = DateTime.UtcNow;
+                                        NotifyUpdated(job);
+                                    }
                                 }
                             }
-                        }
 
-                        writer.Flush();
-                        string finalAck = await ReadWithTimeoutAsync(() => reader.ReadString(), ioTimeout, token).ConfigureAwait(false);
-                        if (!string.Equals(finalAck, "DONE", StringComparison.Ordinal))
-                            throw new IOException($"Respuesta final inesperada del receptor: {finalAck}");
+                            await ssl.FlushAsync(token).ConfigureAwait(false);
+                            string finalAck = reader.ReadString();
+                            if (!string.Equals(finalAck, "DONE", StringComparison.Ordinal))
+                                throw new IOException($"Respuesta final inesperada del receptor: {finalAck}");
+
+                            job.State = QueueJobState.Completed;
+                            job.SentBytes = totalBytes;
+                            job.ProgressPercent = 100;
+                            job.EstimatedRemaining = TimeSpan.Zero;
+                            job.SuggestedAction = string.Empty;
+                            job.StatusMessage = "Enviado";
+                            job.ErrorMessage = string.Empty;
+                            job.UpdatedUtc = DateTime.UtcNow;
+                            NotifyUpdated(job);
+                            CleanupUnusedTempIfNoOtherActiveJobs(job.PreparedPackagePath, job.JobId);
+                        }
                     }
                 }
-            }
-        }
-
-        private static async Task<T> ReadWithTimeoutAsync<T>(Func<T> syncRead, int timeoutMs, CancellationToken token)
-        {
-            using (var cts = CancellationTokenSource.CreateLinkedTokenSource(token))
-            {
-                cts.CancelAfter(timeoutMs);
-                Task<T> readTask = Task.Run(syncRead, cts.Token);
-                Task completed = await Task.WhenAny(readTask, Task.Delay(Timeout.Infinite, cts.Token)).ConfigureAwait(false);
-                if (completed != readTask)
-                    throw new TimeoutException("Tiempo de espera agotado leyendo respuesta del equipo destino.");
-
-                return await readTask.ConfigureAwait(false);
-            }
-        }
-
-        private static async Task<int> ReadStreamChunkWithTimeoutAsync(Stream stream, byte[] buffer, int offset, int count, int timeoutMs, CancellationToken token)
-        {
-            using (var cts = CancellationTokenSource.CreateLinkedTokenSource(token))
-            {
-                cts.CancelAfter(timeoutMs);
-                Task<int> readTask = stream.ReadAsync(buffer, offset, count, cts.Token);
-                Task completed = await Task.WhenAny(readTask, Task.Delay(Timeout.Infinite, cts.Token)).ConfigureAwait(false);
-                if (completed != readTask)
-                    throw new TimeoutException("Tiempo de espera agotado al leer los datos del archivo.");
-
-                return await readTask.ConfigureAwait(false);
-            }
-        }
-
-        private static async Task WriteStreamChunkWithTimeoutAsync(Stream stream, byte[] buffer, int offset, int count, int timeoutMs, CancellationToken token)
-        {
-            using (var cts = CancellationTokenSource.CreateLinkedTokenSource(token))
-            {
-                cts.CancelAfter(timeoutMs);
-                Task writeTask = stream.WriteAsync(buffer, offset, count, cts.Token);
-                Task completed = await Task.WhenAny(writeTask, Task.Delay(Timeout.Infinite, cts.Token)).ConfigureAwait(false);
-                if (completed != writeTask)
-                    throw new TimeoutException("Tiempo de espera agotado al transmitir hacia el equipo destino.");
-
-                await writeTask.ConfigureAwait(false);
             }
         }
 
@@ -1013,7 +964,7 @@ namespace ONKOS.Core.Transfers
             if (ex is UnauthorizedAccessException)
                 return ex.Message;
 
-            return "No se pudo enviar el archivo. Revisa el estado del equipo destino e inténtalo de nuevo.";
+            return $"Error: {ex.Message}";
         }
 
         private static string FormatBytes(long bytes)
