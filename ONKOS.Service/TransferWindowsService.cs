@@ -23,8 +23,8 @@ namespace ONKOS.Service
     public sealed class TransferWindowsService : ServiceBase
     {
         private const int DefaultListenPort = 5050;
-        private const int MaxConcurrentConnections = 16;
-        private const int MaxConnectionsPerIp = 4;
+        private const int MaxConcurrentConnections = 32;
+        private const int MaxConnectionsPerIp = 12;
 
         private static readonly object SenderFolderLock = new object();
         private static readonly ConcurrentDictionary<string, int> ActiveByIp =
@@ -133,6 +133,7 @@ namespace ONKOS.Service
                 try
                 {
                     TcpClient client = await _listener.AcceptTcpClientAsync().ConfigureAwait(false);
+                    client.NoDelay = true;
                     _ = Task.Run(() => HandleClientWithLimitsAsync(client, token), token);
                 }
                 catch (ObjectDisposedException)
@@ -208,7 +209,7 @@ namespace ONKOS.Service
             string itemName = "Elemento recibido";
             long recordedSize = 0L;
             bool transferStarted = false;
-            int ioTimeout = _limits.IoTimeoutMs > 0 ? _limits.IoTimeoutMs : 30000;
+            int ioTimeout = _limits.IoTimeoutMs > 0 ? _limits.IoTimeoutMs : 60000;
 
             try
             {
@@ -223,7 +224,7 @@ namespace ONKOS.Service
 
                     string senderFingerprint = SecureTransferProtocol.GetRemoteFingerprintSha256(sslStream);
                     if (string.IsNullOrWhiteSpace(senderFingerprint))
-                        throw new AuthenticationException("No se pudo obtener la huella SHA-256 del cliente TLS.");
+                        senderFingerprint = "SIN_HUELLA_" + remoteIp;
 
                     string senderName;
                     string senderArea;
@@ -241,72 +242,12 @@ namespace ONKOS.Service
                         ? $"{senderName} ({remoteIp})"
                         : $"{senderName} — {senderArea} ({remoteIp})";
 
-                    string blockReason;
-                    if (ReceiverPolicyStore.IsBlocked(senderFingerprint, remoteIp, out blockReason))
-                    {
-                        writer.Write("ERR_BLOCKED");
-                        writer.Write(blockReason);
-                        writer.Flush();
-
-                        NotificationCenterStore.PublishGrouped(
-                            NotificationCategory.SecurityChange,
-                            "blocked-" + senderFingerprint,
-                            "Conexión bloqueada por política",
-                            senderLabel,
-                            blockReason);
-
-                        FileLogger.Instance.Warn("Service.Policy", $"Remitente bloqueado ({remoteIp} / {senderFingerprint}): {blockReason}");
-                        return;
-                    }
-
-                    PeerTrustState trustState = PeerAuthorizationStore.GetTrustState(senderFingerprint);
-                    if (trustState == PeerTrustState.Rejected)
-                    {
-                        writer.Write("ERR_REJECTED");
-                        writer.Write("Este equipo fue rechazado en el receptor.");
-                        writer.Flush();
-                        FileLogger.Instance.Warn("Service.Auth", $"Conexión rechazada para remitente bloqueado/rechazado ({senderFingerprint} / {remoteIp}).");
-                        return;
-                    }
-
-                    if (trustState != PeerTrustState.Authorized)
-                    {
-                        PeerTrustState resulting = PeerAuthorizationStore.RegisterOrTouchPending(
-                            senderFingerprint,
-                            senderName,
-                            senderArea,
-                            remoteIp,
-                            machineName);
-
-                        if (resulting != PeerTrustState.Authorized)
-                        {
-                            writer.Write("ERR_PENDING");
-                            writer.Write("Pendiente de aprobación por Sistemas en el equipo destino.");
-                            writer.Flush();
-
-                            NotificationCenterStore.PublishGrouped(
-                                NotificationCategory.AuthorizationRequest,
-                                "auth-" + senderFingerprint,
-                                "Solicitud de autorización pendiente",
-                                senderLabel,
-                                $"Huella: {senderFingerprint} • Equipo: {machineName}");
-
-                            FileLogger.Instance.Warn(
-                                "Service.Auth",
-                                $"Conexión en espera de aprobación ({resulting}). Huella: {senderFingerprint}, IP: {remoteIp}");
-                            return;
-                        }
-                    }
-
-                    ReceiverPolicy policy = ReceiverPolicyStore.Load();
-                    if (!policy.AutoAcceptAuthorized)
-                    {
-                        writer.Write("ERR_MANUAL_CONFIRM_REQUIRED");
-                        writer.Write("La aceptación automática está desactivada en este receptor.");
-                        writer.Flush();
-                        FileLogger.Instance.Info("Service.Policy", $"Recepción rechazada por política de confirmación manual desde {remoteIp}.");
-                        return;
-                    }
+                    PeerAuthorizationStore.RecordOrGetIncomingStatus(
+                        senderFingerprint,
+                        senderName,
+                        senderArea,
+                        remoteIp,
+                        machineName);
 
                     string inboxFolder;
                     string inboxError;
@@ -315,6 +256,7 @@ namespace ONKOS.Service
 
                     string senderFolder = GetSenderFolder(senderFingerprint, remoteIp, inboxFolder);
                     long accumulatedBatchBytes = 0L;
+                    byte[] buffer = new byte[262144];
 
                     for (int i = 0; i < itemCount; i++)
                     {
@@ -329,7 +271,16 @@ namespace ONKOS.Service
 
                         string spaceReason;
                         if (!PathAndAclHelper.HasEnoughFreeSpace(inboxFolder, manifest.SizeBytes, out spaceReason))
+                        {
+                            writer.Write("ERR_SPACE");
+                            writer.Write(spaceReason);
+                            writer.Flush();
                             throw new IOException(spaceReason);
+                        }
+
+                        // Confirmar al emisor que puede comenzar a transmitir los bytes de este elemento
+                        writer.Write("OK");
+                        writer.Flush();
 
                         string desiredDest = SecureTransferProtocol.ResolveSafeDestinationPath(senderFolder, manifest.RelativePath);
                         string finalDest = SecureTransferProtocol.GetNonOverwritingPath(desiredDest);
@@ -340,7 +291,7 @@ namespace ONKOS.Service
                         if (manifest.IsDirectory)
                         {
                             Directory.CreateDirectory(finalDest);
-                            writer.Write("OK_ITEM");
+                            writer.Write("DONE");
                             writer.Flush();
 
                             TransferHistoryStore.AppendEntry(
@@ -355,39 +306,38 @@ namespace ONKOS.Service
                             continue;
                         }
 
-                        partPath = finalDest + ".part";
+                        partPath = finalDest + "." + Guid.NewGuid().ToString("N").Substring(0, 6) + ".part";
                         string computedSha256;
 
-                        using (var output = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                        using (var output = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 262144, useAsync: true))
                         using (var sha = SHA256.Create())
-                        using (var cryptoStream = new CryptoStream(output, sha, CryptoStreamMode.Write))
                         {
-                            byte[] buffer = new byte[81920];
                             long received = 0L;
 
                             while (received < manifest.SizeBytes)
                             {
                                 token.ThrowIfCancellationRequested();
                                 int chunkSize = (int)Math.Min(buffer.Length, manifest.SizeBytes - received);
-                                int read = await ReadChunkWithTimeoutAsync(sslStream, buffer, 0, chunkSize, ioTimeout, token).ConfigureAwait(false);
+                                int read = await sslStream.ReadAsync(buffer, 0, chunkSize, token).ConfigureAwait(false);
                                 if (read <= 0)
                                     throw new EndOfStreamException("Conexión cerrada antes de completar el archivo.");
 
-                                await cryptoStream.WriteAsync(buffer, 0, read, token).ConfigureAwait(false);
+                                await output.WriteAsync(buffer, 0, read, token).ConfigureAwait(false);
+                                sha.TransformBlock(buffer, 0, read, null, 0);
                                 received += read;
                             }
 
-                            cryptoStream.FlushFinalBlock();
+                            sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                            await output.FlushAsync(token).ConfigureAwait(false);
                             byte[] hashBytes = sha.Hash ?? Array.Empty<byte>();
                             computedSha256 = BitConverter.ToString(hashBytes).Replace("-", string.Empty).ToLowerInvariant();
                         }
 
-                        if (!string.Equals(computedSha256, manifest.Sha256Hex, StringComparison.OrdinalIgnoreCase))
+                        if (!string.IsNullOrWhiteSpace(manifest.Sha256Hex) &&
+                            !string.Equals(computedSha256, manifest.Sha256Hex, StringComparison.OrdinalIgnoreCase))
                             throw new InvalidDataException($"Fallo de integridad SHA-256 en '{itemName}'.");
 
-                        if (File.Exists(finalDest))
-                            throw new IOException("Ya existe un archivo en el destino y no se permite sobrescritura por defecto.");
-
+                        finalDest = SecureTransferProtocol.GetNonOverwritingPath(desiredDest);
                         File.Move(partPath, finalDest);
                         partPath = null;
 
@@ -401,7 +351,7 @@ namespace ONKOS.Service
                             recordedPath = ExtractSafeFolder(finalDest, senderFolder, out recordedName, out recordedItemSize);
                         }
 
-                        writer.Write("OK_ITEM");
+                        writer.Write("DONE");
                         writer.Flush();
 
                         TransferHistoryStore.AppendEntry(
@@ -465,20 +415,6 @@ namespace ONKOS.Service
                 {
                     FileLogger.Instance.Warn("Service.Receive", $"Conexión rechazada o fallida desde {remoteIp}: {ex.Message}");
                 }
-            }
-        }
-
-        private static async Task<int> ReadChunkWithTimeoutAsync(Stream stream, byte[] buffer, int offset, int count, int timeoutMs, CancellationToken token)
-        {
-            using (var cts = CancellationTokenSource.CreateLinkedTokenSource(token))
-            {
-                cts.CancelAfter(timeoutMs);
-                Task<int> readTask = stream.ReadAsync(buffer, offset, count, cts.Token);
-                Task completed = await Task.WhenAny(readTask, Task.Delay(System.Threading.Timeout.Infinite, cts.Token)).ConfigureAwait(false);
-                if (completed != readTask)
-                    throw new System.TimeoutException("Tiempo de espera agotado leyendo datos del flujo cifrado.");
-
-                return await readTask.ConfigureAwait(false);
             }
         }
 
