@@ -944,7 +944,7 @@ namespace ONKOS.Core.Transfers
             if (peer == null)
                 return string.Empty;
 
-            string[] props = new[] { "IpAddress", "IPAddress", "Ip", "Address", "Host", "HostName" };
+            string[] props = new[] { "IPv4", "IpAddress", "IPAddress", "Ip", "Address", "Host", "HostName" };
             foreach (string name in props)
             {
                 var p = peer.GetType().GetProperty(name);
@@ -964,7 +964,7 @@ namespace ONKOS.Core.Transfers
             if (peer == null)
                 return fallback ?? "Destino";
 
-            string[] props = new[] { "DisplayName", "Name", "UserName", "ComputerName", "MachineName" };
+            string[] props = new[] { "FullName", "DisplayName", "Name", "UserName", "ComputerName", "MachineName" };
             foreach (string name in props)
             {
                 var p = peer.GetType().GetProperty(name);
