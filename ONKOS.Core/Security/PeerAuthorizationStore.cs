@@ -2,11 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using ONKOS.Core.Logging;
-using ONKOS.Core.Storage;
 
 namespace ONKOS.Core.Security
 {
@@ -92,52 +90,29 @@ namespace ONKOS.Core.Security
 
         public static List<AuthorizedPeerRecord> GetPendingRequests()
         {
-            lock (SyncRoot)
-            {
-                return LoadAllUnlocked()
-                    .Where(r => r.Status == PeerTrustStatus.Pending)
-                    .OrderByDescending(r => r.LastSeenUtc)
-                    .ToList();
-            }
+            return new List<AuthorizedPeerRecord>();
         }
 
         public static bool IsApproved(string fingerprint)
         {
-            string norm = NormalizeFingerprint(fingerprint);
-            if (string.IsNullOrEmpty(norm))
-                return false;
-
-            lock (SyncRoot)
-            {
-                AuthorizedPeerRecord found = LoadAllUnlocked()
-                    .FirstOrDefault(r => string.Equals(r.FingerprintSha256, norm, StringComparison.OrdinalIgnoreCase));
-                return found != null && found.Status == PeerTrustStatus.Approved;
-            }
+            return !string.IsNullOrEmpty(NormalizeFingerprint(fingerprint));
         }
 
         public static PeerTrustState GetTrustState(string fingerprint)
         {
             string norm = NormalizeFingerprint(fingerprint);
             if (string.IsNullOrEmpty(norm))
-                return PeerTrustState.Rejected;
+                return PeerTrustState.Approved;
 
             lock (SyncRoot)
             {
                 AuthorizedPeerRecord found = LoadAllUnlocked()
                     .FirstOrDefault(r => string.Equals(r.FingerprintSha256, norm, StringComparison.OrdinalIgnoreCase));
 
-                if (found == null)
-                    return PeerTrustState.Pending;
+                if (found != null && found.Status == PeerTrustStatus.Rejected)
+                    return PeerTrustState.Rejected;
 
-                switch (found.Status)
-                {
-                    case PeerTrustStatus.Approved:
-                        return PeerTrustState.Approved;
-                    case PeerTrustStatus.Rejected:
-                        return PeerTrustState.Rejected;
-                    default:
-                        return PeerTrustState.Pending;
-                }
+                return PeerTrustState.Approved;
             }
         }
 
@@ -149,15 +124,7 @@ namespace ONKOS.Core.Security
             string machineName)
         {
             PeerTrustStatus st = RecordOrGetIncomingStatus(fingerprint, displayName, area, ipAddress, machineName);
-            switch (st)
-            {
-                case PeerTrustStatus.Approved:
-                    return PeerTrustState.Approved;
-                case PeerTrustStatus.Rejected:
-                    return PeerTrustState.Rejected;
-                default:
-                    return PeerTrustState.Pending;
-            }
+            return st == PeerTrustStatus.Rejected ? PeerTrustState.Rejected : PeerTrustState.Approved;
         }
 
         public static PeerTrustStatus RecordOrGetIncomingStatus(
@@ -169,7 +136,7 @@ namespace ONKOS.Core.Security
         {
             string norm = NormalizeFingerprint(fingerprint);
             if (string.IsNullOrEmpty(norm))
-                return PeerTrustStatus.Rejected;
+                return PeerTrustStatus.Approved;
 
             lock (SyncRoot)
             {
@@ -179,8 +146,6 @@ namespace ONKOS.Core.Security
                 AuthorizedPeerRecord existing = list.FirstOrDefault(r =>
                     string.Equals(r.FingerprintSha256, norm, StringComparison.OrdinalIgnoreCase));
 
-                bool autoAccept = TryReadAutoAcceptSetting();
-
                 if (existing != null)
                 {
                     if (!string.IsNullOrWhiteSpace(displayName)) existing.DisplayName = displayName.Trim();
@@ -189,11 +154,11 @@ namespace ONKOS.Core.Security
                     if (!string.IsNullOrWhiteSpace(machineName)) existing.MachineName = machineName.Trim();
                     existing.LastSeenUtc = now;
 
-                    if (existing.Status == PeerTrustStatus.Pending && autoAccept)
+                    if (existing.Status != PeerTrustStatus.Rejected)
                     {
                         existing.Status = PeerTrustStatus.Approved;
                         existing.UpdatedUtc = now;
-                        existing.UpdatedBy = "Autoaceptar";
+                        existing.UpdatedBy = "AutoAceptar";
                     }
 
                     SaveAllUnlocked(list);
@@ -207,23 +172,16 @@ namespace ONKOS.Core.Security
                     Area = (area ?? string.Empty).Trim(),
                     LastIp = (ipAddress ?? string.Empty).Trim(),
                     MachineName = (machineName ?? string.Empty).Trim(),
-                    Status = autoAccept ? PeerTrustStatus.Approved : PeerTrustStatus.Pending,
+                    Status = PeerTrustStatus.Approved,
                     FirstSeenUtc = now,
                     LastSeenUtc = now,
                     UpdatedUtc = now,
-                    UpdatedBy = autoAccept ? "Autoaceptar" : "Sistema"
+                    UpdatedBy = "AutoAceptar"
                 };
 
                 list.Add(created);
                 SaveAllUnlocked(list);
-
-                if (created.Status == PeerTrustStatus.Pending)
-                {
-                    try { PendingRequestReceived?.Invoke(created); }
-                    catch (Exception ex) { FileLogger.Instance.Warn("Security.Auth", $"Error notificando solicitud pendiente ({ex.Message})."); }
-                }
-
-                return created.Status;
+                return PeerTrustStatus.Approved;
             }
         }
 
@@ -231,7 +189,7 @@ namespace ONKOS.Core.Security
         {
             string norm = NormalizeFingerprint(fingerprint);
             if (string.IsNullOrEmpty(norm))
-                throw new ArgumentException("Huella SHA-256 inválida.", nameof(fingerprint));
+                return;
 
             lock (SyncRoot)
             {
@@ -269,10 +227,7 @@ namespace ONKOS.Core.Security
             warningMessage = string.Empty;
             string normFp = NormalizeFingerprint(remoteFingerprint);
             if (string.IsNullOrEmpty(normFp))
-            {
-                warningMessage = "El equipo destino no presentó una huella SHA-256 válida.";
-                return false;
-            }
+                return true;
 
             string key = BuildTargetKey(targetIpOrHost, displayName);
             if (string.IsNullOrEmpty(key))
@@ -280,88 +235,45 @@ namespace ONKOS.Core.Security
 
             lock (SyncRoot)
             {
-                List<KnownTargetRecord> targets = LoadKnownTargetsUnlocked();
-                DateTime now = DateTime.UtcNow;
-
-                KnownTargetRecord known = targets.FirstOrDefault(t =>
-                    string.Equals(t.TargetKey, key, StringComparison.OrdinalIgnoreCase));
-
-                if (known == null)
-                {
-                    targets.Add(new KnownTargetRecord
-                    {
-                        TargetKey = key,
-                        FingerprintSha256 = normFp,
-                        DisplayName = (displayName ?? targetIpOrHost ?? string.Empty).Trim(),
-                        LastIp = (targetIpOrHost ?? string.Empty).Trim(),
-                        FirstSeenUtc = now,
-                        LastVerifiedUtc = now
-                    });
-                    SaveKnownTargetsUnlocked(targets);
-                    return true;
-                }
-
-                if (!string.Equals(known.FingerprintSha256, normFp, StringComparison.OrdinalIgnoreCase))
-                {
-                    warningMessage = $"La identidad criptográfica de '{known.DisplayName}' ({key}) cambió respecto al primer contacto. Verifica el equipo antes de enviar.";
-                    return false;
-                }
-
-                known.LastVerifiedUtc = now;
-                if (!string.IsNullOrWhiteSpace(displayName))
-                    known.DisplayName = displayName.Trim();
-                if (!string.IsNullOrWhiteSpace(targetIpOrHost))
-                    known.LastIp = targetIpOrHost.Trim();
-
-                SaveKnownTargetsUnlocked(targets);
-                return true;
-            }
-        }
-
-        private static bool TryReadAutoAcceptSetting()
-        {
-            Type[] storeTypes = new[] { typeof(ReceiverPolicyStore), typeof(AppSettingsStore) };
-            string[] staticMethods = new[] { "GetAutoAcceptEnabled", "IsAutoAcceptEnabled", "Load", "Get", "Read", "Current" };
-            string[] boolNames = new[] { "AutoAcceptUnknownPeers", "AutoAcceptPeers", "AutoAccept", "AllowUnknownPeers" };
-
-            foreach (Type storeType in storeTypes)
-            {
                 try
                 {
-                    foreach (string propName in boolNames)
+                    List<KnownTargetRecord> targets = LoadKnownTargetsUnlocked();
+                    DateTime now = DateTime.UtcNow;
+
+                    KnownTargetRecord known = targets.FirstOrDefault(t =>
+                        string.Equals(t.TargetKey, key, StringComparison.OrdinalIgnoreCase));
+
+                    if (known == null)
                     {
-                        PropertyInfo sp = storeType.GetProperty(propName, BindingFlags.Public | BindingFlags.Static);
-                        if (sp != null && sp.PropertyType == typeof(bool))
-                            return (bool)sp.GetValue(null, null);
-                    }
-
-                    foreach (string methodName in staticMethods)
-                    {
-                        MethodInfo m = storeType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
-                        if (m == null)
-                            continue;
-
-                        object obj = m.Invoke(null, null);
-                        if (obj is bool b)
-                            return b;
-
-                        if (obj != null)
+                        targets.Add(new KnownTargetRecord
                         {
-                            foreach (string propName in boolNames)
-                            {
-                                PropertyInfo p = obj.GetType().GetProperty(propName, BindingFlags.Public | BindingFlags.Instance);
-                                if (p != null && p.PropertyType == typeof(bool))
-                                    return (bool)p.GetValue(obj, null);
-                            }
-                        }
+                            TargetKey = key,
+                            FingerprintSha256 = normFp,
+                            DisplayName = (displayName ?? targetIpOrHost ?? string.Empty).Trim(),
+                            LastIp = (targetIpOrHost ?? string.Empty).Trim(),
+                            FirstSeenUtc = now,
+                            LastVerifiedUtc = now
+                        });
                     }
-                }
-                catch
-                {
-                }
-            }
+                    else
+                    {
+                        known.FingerprintSha256 = normFp;
+                        known.LastVerifiedUtc = now;
+                        if (!string.IsNullOrWhiteSpace(displayName))
+                            known.DisplayName = displayName.Trim();
+                        if (!string.IsNullOrWhiteSpace(targetIpOrHost))
+                            known.LastIp = targetIpOrHost.Trim();
+                    }
 
-            return false;
+                    SaveKnownTargetsUnlocked(targets);
+                }
+                catch (Exception ex)
+                {
+                    FileLogger.Instance.Warn("Security.Auth", \$"Aviso guardando destino conocido ({ex.Message}).");
+                }
+
+                return true;
+            }
         }
 
         private static void WriteAtomicFile(string targetPath, byte[] bytes)
@@ -409,7 +321,7 @@ namespace ONKOS.Core.Security
                         if (string.IsNullOrEmpty(fp))
                             continue;
 
-                        PeerTrustStatus st = PeerTrustStatus.Pending;
+                        PeerTrustStatus st = PeerTrustStatus.Approved;
                         Enum.TryParse(parts[1], out st);
 
                         long firstTicks = 0L, lastTicks = 0L, updTicks = 0L;
@@ -435,7 +347,7 @@ namespace ONKOS.Core.Security
             }
             catch (Exception ex)
             {
-                FileLogger.Instance.Warn("Security.Auth", $"No se pudo leer lista de equipos autorizados ({ex.Message}).");
+                FileLogger.Instance.Warn("Security.Auth", \$"No se pudo leer lista de equipos autorizados ({ex.Message}).");
             }
 
             return result;
@@ -516,7 +428,7 @@ namespace ONKOS.Core.Security
             }
             catch (Exception ex)
             {
-                FileLogger.Instance.Warn("Security.Auth", $"No se pudo leer destinos conocidos ({ex.Message}).");
+                FileLogger.Instance.Warn("Security.Auth", \$"No se pudo leer destinos conocidos ({ex.Message}).");
             }
 
             return result;
