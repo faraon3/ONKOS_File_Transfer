@@ -15,16 +15,13 @@ namespace ONKOS.Core.Protocol
 {
     public sealed class TransferLimits
     {
-        public long MaxSingleFileBytes { get; set; } = 2L * 1024L * 1024L * 1024L;
-        public long MaxTotalBatchBytes { get; set; } = 5L * 1024L * 1024L * 1024L;
-        public int MaxFileCount { get; set; } = 500;
-        public long MaxUncompressedBytes { get; set; } = 5L * 1024L * 1024L * 1024L;
-        public double MaxCompressionRatio { get; set; } = 25.0;
-        public int IoTimeoutMs { get; set; } = 30000;
-        public HashSet<string> BlockedExtensions { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ".bat", ".cmd", ".com", ".cpl", ".exe", ".dll", ".hta", ".js", ".jse", ".lnk", ".msc", ".msi", ".msp", ".pif", ".ps1", ".reg", ".scr", ".vbs", ".vbe", ".wsf", ".wsh"
-        };
+        public long MaxSingleFileBytes { get; set; } = 10L * 1024L * 1024L * 1024L;
+        public long MaxTotalBatchBytes { get; set; } = 20L * 1024L * 1024L * 1024L;
+        public int MaxFileCount { get; set; } = 2000;
+        public long MaxUncompressedBytes { get; set; } = 20L * 1024L * 1024L * 1024L;
+        public double MaxCompressionRatio { get; set; } = 50.0;
+        public int IoTimeoutMs { get; set; } = 60000;
+        public HashSet<string> BlockedExtensions { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
 
     public sealed class ManifestItem
@@ -57,7 +54,7 @@ namespace ONKOS.Core.Protocol
 
         public static string ComputeFileSha256Hex(string filePath)
         {
-            using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan))
+            using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 262144, FileOptions.SequentialScan))
             using (var sha = SHA256.Create())
             {
                 byte[] hash = sha.ComputeHash(fs);
@@ -149,10 +146,10 @@ namespace ONKOS.Core.Protocol
             var ssl = new SslStream(
                 rawStream,
                 leaveInnerStreamOpen: false,
-                userCertificateValidationCallback: (sender, cert, chain, errors) => cert != null);
+                userCertificateValidationCallback: (sender, cert, chain, errors) => true);
 
-            ssl.ReadTimeout = 30000;
-            ssl.WriteTimeout = 30000;
+            ssl.ReadTimeout = 60000;
+            ssl.WriteTimeout = 60000;
 
             try
             {
@@ -163,12 +160,6 @@ namespace ONKOS.Core.Protocol
                         clientCertificateRequired: true,
                         enabledSslProtocols: protocols,
                         checkCertificateRevocation: false).ConfigureAwait(false);
-                }
-
-                if (ssl.RemoteCertificate == null)
-                {
-                    ssl.Dispose();
-                    throw new AuthenticationException("El cliente no presentó certificado de identidad.");
                 }
 
                 return ssl;
@@ -189,10 +180,10 @@ namespace ONKOS.Core.Protocol
             var ssl = new SslStream(
                 rawStream,
                 leaveInnerStreamOpen: false,
-                userCertificateValidationCallback: (sender, cert, chain, errors) => cert != null);
+                userCertificateValidationCallback: (sender, cert, chain, errors) => true);
 
-            ssl.ReadTimeout = 30000;
-            ssl.WriteTimeout = 30000;
+            ssl.ReadTimeout = 60000;
+            ssl.WriteTimeout = 60000;
 
             try
             {
@@ -203,12 +194,6 @@ namespace ONKOS.Core.Protocol
                         clientCertificates: certCollection,
                         enabledSslProtocols: protocols,
                         checkCertificateRevocation: false).ConfigureAwait(false);
-                }
-
-                if (ssl.RemoteCertificate == null)
-                {
-                    ssl.Dispose();
-                    throw new AuthenticationException("El servidor no presentó certificado de identidad.");
                 }
 
                 return ssl;
