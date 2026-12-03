@@ -66,10 +66,10 @@ namespace ONKOS.Core.Discovery
             if (delta.TotalSeconds < 10)
                 return "en línea";
             if (delta.TotalMinutes < 1)
-                return \$"visto hace {(int)delta.TotalSeconds}s";
+                return $"visto hace {(int)delta.TotalSeconds}s";
             if (delta.TotalHours < 1)
-                return \$"visto hace {(int)delta.TotalMinutes}m";
-            return \$"visto hace {(int)delta.TotalHours}h";
+                return $"visto hace {(int)delta.TotalMinutes}m";
+            return $"visto hace {(int)delta.TotalHours}h";
         }
 
         public string GetLocalIPv4Cached()
@@ -135,7 +135,7 @@ namespace ONKOS.Core.Discovery
             }
             catch (Exception ex)
             {
-                FileLogger.Instance.Warn("Discovery.Net", \$"Error detectando adaptadores de red ({ex.Message}).");
+                FileLogger.Instance.Warn("Discovery.Net", $"Error detectando adaptadores de red ({ex.Message}).");
             }
 
             return list;
@@ -173,7 +173,7 @@ namespace ONKOS.Core.Discovery
                 catch (Exception ex)
                 {
                     if (_running && !token.IsCancellationRequested)
-                        FileLogger.Instance.Warn(tag, \$"Error en tarea de descubrimiento ({ex.Message}).");
+                        FileLogger.Instance.Warn(tag, $"Error en tarea de descubrimiento ({ex.Message}).");
                 }
             }, token);
         }
@@ -187,7 +187,7 @@ namespace ONKOS.Core.Discovery
             }
             catch (Exception ex)
             {
-                FileLogger.Instance.Warn("Discovery.Init", \$"No se pudo leer huella local ({ex.Message}).");
+                FileLogger.Instance.Warn("Discovery.Init", $"No se pudo leer huella local ({ex.Message}).");
                 _localFingerprint = string.Empty;
             }
 
@@ -233,7 +233,7 @@ namespace ONKOS.Core.Discovery
                 }
                 catch (Exception ex)
                 {
-                    FileLogger.Instance.Warn("Discovery.Broadcast", \$"Error anunciando actualización de perfil ({ex.Message}).");
+                    FileLogger.Instance.Warn("Discovery.Broadcast", $"Error anunciando actualización de perfil ({ex.Message}).");
                 }
             }, token);
         }
@@ -395,4 +395,289 @@ namespace ONKOS.Core.Discovery
                     UdpReceiveResult res = await listener.ReceiveAsync().ConfigureAwait(false);
                     string text = Encoding.UTF8.GetString(res.Buffer);
                     string[] parts = text.Split('|');
-                    if (parts.Length < 4 || !string.Equals(parts[0], MagicPrefix,
+                    if (parts.Length < 4 || !string.Equals(parts[0], MagicPrefix, StringComparison.Ordinal))
+                        continue;
+
+                    string fp = parts.Length > 1 ? parts[1].Trim() : string.Empty;
+                    string name = parts.Length > 2 ? parts[2].Trim() : string.Empty;
+                    string area = parts.Length > 3 ? parts[3].Trim() : string.Empty;
+                    string machine = parts.Length > 4 ? parts[4].Trim() : string.Empty;
+
+                    string sourceIp = (res.RemoteEndPoint != null && res.RemoteEndPoint.Address != null)
+                        ? res.RemoteEndPoint.Address.ToString()
+                        : string.Empty;
+
+                    UpsertPeer(name, area, sourceIp, machine, fp);
+                }
+                catch (ObjectDisposedException)
+                {
+                    break;
+                }
+                catch (SocketException ex)
+                {
+                    if (_running && !token.IsCancellationRequested)
+                        FileLogger.Instance.Warn("Discovery.Listen", $"Error de socket UDP ({ex.Message}).");
+                    try
+                    {
+                        await Task.Delay(500, token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    if (_running && !token.IsCancellationRequested)
+                        FileLogger.Instance.Warn("Discovery.Listen", $"Error procesando anuncio UDP ({ex.Message}).");
+                }
+            }
+        }
+
+        private async Task AnnounceLoopAsync(CancellationToken token)
+        {
+            while (!token.IsCancellationRequested && _running)
+            {
+                try
+                {
+                    await BroadcastOnceAsync().ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    if (_running && !token.IsCancellationRequested)
+                        FileLogger.Instance.Warn("Discovery.Announce", $"Error en ciclo de anuncio ({ex.Message}).");
+                }
+
+                try
+                {
+                    await Task.Delay(AnnounceIntervalMs, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+
+        public async Task BroadcastOnceAsync()
+        {
+            try
+            {
+                if (_localProfile == null ||
+                    string.IsNullOrWhiteSpace(_localProfile.FullName) ||
+                    UserProfileStore.IsIgnoredSystemName(_localProfile.FullName))
+                {
+                    return;
+                }
+
+                string payload = string.Join("|",
+                    MagicPrefix,
+                    _localFingerprint ?? string.Empty,
+                    UserProfileStore.SanitizeField(_localProfile.FullName),
+                    UserProfileStore.SanitizeField(_localProfile.Area),
+                    UserProfileStore.SanitizeField(Environment.MachineName));
+
+                byte[] bytes = Encoding.UTF8.GetBytes(payload);
+                List<SubnetInfo> subnets = DetectActiveLanSubnets();
+
+                using (var sender = new UdpClient(AddressFamily.InterNetwork))
+                {
+                    sender.EnableBroadcast = true;
+                    foreach (SubnetInfo sub in subnets)
+                    {
+                        try
+                        {
+                            await sender.SendAsync(bytes, bytes.Length, new IPEndPoint(sub.BroadcastAddress, DiscoveryPort)).ConfigureAwait(false);
+                        }
+                        catch (SocketException ex)
+                        {
+                            FileLogger.Instance.Warn("Discovery.Broadcast", $"Fallo enviando anuncio en {sub.BroadcastAddress} ({ex.Message}).");
+                        }
+                    }
+
+                    try
+                    {
+                        await sender.SendAsync(bytes, bytes.Length, new IPEndPoint(IPAddress.Broadcast, DiscoveryPort)).ConfigureAwait(false);
+                    }
+                    catch (SocketException)
+                    {
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Instance.Warn("Discovery.Broadcast", $"Error general en anuncio UDP ({ex.Message}).");
+            }
+        }
+
+        private async Task PresenceLoopAsync(CancellationToken token)
+        {
+            Dictionary<string, bool> lastOnline = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+            while (!token.IsCancellationRequested && _running)
+            {
+                try
+                {
+                    List<PeerInfo> snapshot;
+                    lock (_sync)
+                    {
+                        snapshot = _peersByKey.Values.ToList();
+                    }
+
+                    using (var sem = new SemaphoreSlim(8))
+                    {
+                        var checks = new List<Task>();
+
+                        foreach (PeerInfo p in snapshot)
+                        {
+                            if (string.IsNullOrWhiteSpace(p.IPv4))
+                                continue;
+
+                            PeerInfo targetPeer = p;
+                            checks.Add(Task.Run(async () =>
+                            {
+                                bool entered = false;
+                                try
+                                {
+                                    await sem.WaitAsync(token).ConfigureAwait(false);
+                                    entered = true;
+
+                                    bool open = await ProbeTcpPortAsync(targetPeer.IPv4, TransferPort, 900, token).ConfigureAwait(false);
+                                    if (open)
+                                    {
+                                        lock (_sync)
+                                        {
+                                            string key = PeerContactsStore.BuildContactKey(targetPeer);
+                                            if (_peersByKey.TryGetValue(key, out PeerInfo current))
+                                                current.LastSeenUtc = DateTime.UtcNow;
+                                        }
+                                    }
+                                }
+                                catch (OperationCanceledException)
+                                {
+                                }
+                                catch (Exception ex)
+                                {
+                                    if (_running && !token.IsCancellationRequested)
+                                        FileLogger.Instance.Warn("Discovery.Presence", $"Error sondeando {targetPeer.IPv4} ({ex.Message}).");
+                                }
+                                finally
+                                {
+                                    if (entered)
+                                    {
+                                        try { sem.Release(); }
+                                        catch (ObjectDisposedException) { }
+                                    }
+                                }
+                            }, token));
+                        }
+
+                        try
+                        {
+                            await Task.WhenAll(checks).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                        }
+                        catch (Exception ex)
+                        {
+                            if (_running && !token.IsCancellationRequested)
+                                FileLogger.Instance.Warn("Discovery.Presence", $"Error esperando comprobaciones de presencia ({ex.Message}).");
+                        }
+                    }
+
+                    bool statusChanged = false;
+                    lock (_sync)
+                    {
+                        foreach (var kv in _peersByKey)
+                        {
+                            bool nowOnline = IsPeerOnline(kv.Value);
+                            if (!lastOnline.TryGetValue(kv.Key, out bool prev) || prev != nowOnline)
+                            {
+                                lastOnline[kv.Key] = nowOnline;
+                                statusChanged = true;
+                            }
+                        }
+                    }
+
+                    if (statusChanged)
+                        PeersUpdated?.Invoke();
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    FileLogger.Instance.Warn("Discovery.Presence", $"Error comprobando presencia ({ex.Message}).");
+                }
+
+                try
+                {
+                    await Task.Delay(PresenceCheckIntervalMs, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+
+        private static async Task<bool> ProbeTcpPortAsync(string host, int port, int timeoutMs, CancellationToken token)
+        {
+            using (var client = new TcpClient())
+            using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                try
+                {
+                    timeoutCts.CancelAfter(timeoutMs);
+                    Task connectTask = client.ConnectAsync(host, port);
+                    Task delayTask = Task.Delay(Timeout.Infinite, timeoutCts.Token);
+
+                    Task completed = await Task.WhenAny(connectTask, delayTask).ConfigureAwait(false);
+                    if (completed != connectTask)
+                    {
+                        _ = connectTask.ContinueWith(
+                            t => { var _ = t.Exception; },
+                            CancellationToken.None,
+                            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default);
+                        return false;
+                    }
+
+                    await connectTask.ConfigureAwait(false);
+                    return client.Connected;
+                }
+                catch (OperationCanceledException)
+                {
+                    return false;
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            _running = false;
+            try { _cts?.Cancel(); }
+            catch (ObjectDisposedException) { }
+            try { _listener?.Close(); }
+            catch (SocketException) { }
+            try { _listener?.Dispose(); }
+            catch (ObjectDisposedException) { }
+            try { _cts?.Dispose(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+}
