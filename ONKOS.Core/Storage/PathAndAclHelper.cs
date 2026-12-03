@@ -1,10 +1,8 @@
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
-using ONKOS.Core.Logging;
 
 namespace ONKOS.Core.Storage
 {
@@ -163,9 +161,8 @@ namespace ONKOS.Core.Storage
 
                 dirInfo.SetAccessControl(acl);
             }
-            catch (Exception ex)
+            catch
             {
-                FileLogger.Instance.Warn("Storage.Acl", $"No se pudo aplicar ACL estricta a '{directoryPath}' ({ex.Message}).");
             }
         }
 
@@ -194,9 +191,8 @@ namespace ONKOS.Core.Storage
 
                 dirInfo.SetAccessControl(acl);
             }
-            catch (Exception ex)
+            catch
             {
-                FileLogger.Instance.Warn("Storage.Acl", $"No se pudo aplicar ACL a '{directoryPath}' ({ex.Message}).");
             }
         }
     }
