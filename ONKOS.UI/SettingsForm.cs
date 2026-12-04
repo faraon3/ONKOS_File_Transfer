@@ -44,12 +44,19 @@ namespace ONKOS.UI
             ForeColor = p.TextPrimary;
             Font = ThemeManager.BodyFont;
 
-            var root = new Panel
+            var scrollSettings = new ModernScrollContainer
             {
                 Dock = DockStyle.Fill,
-                AutoScroll = true,
-                Padding = new Padding(18),
                 BackColor = p.WindowBg
+            };
+            var root = scrollSettings.ContentPanel;
+            root.Padding = new Padding(18);
+            root.Height = 580;
+            root.BackColor = p.WindowBg;
+            scrollSettings.Resize += (s, e) =>
+            {
+                root.Height = Math.Max(580, scrollSettings.ClientSize.Height);
+                scrollSettings.SyncLayout();
             };
 
             var lblTitle = new Label
@@ -231,7 +238,7 @@ namespace ONKOS.UI
                 Opacity = Math.Min(1.0, Opacity + 0.16);
             };
 
-            Controls.Add(root);
+            Controls.Add(scrollSettings);
             Load += (s, e) => _fadeTimer.Start();
             FormClosed += (s, e) =>
             {
