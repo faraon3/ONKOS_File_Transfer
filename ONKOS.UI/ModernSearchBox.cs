@@ -15,9 +15,9 @@ namespace ONKOS.UI
         private readonly Label _placeholder;
         private bool _focused;
 
-        public event EventHandler TextChanged;
+        public new event EventHandler TextChanged;
 
-        public string Text
+        public new string Text
         {
             get => _input.Text;
             set => _input.Text = value ?? string.Empty;
@@ -79,7 +79,7 @@ namespace ONKOS.UI
                 TextChanged?.Invoke(this, EventArgs.Empty);
                 Invalidate();
             };
-            _input.GotFocus += (s, e) => { _focused = true; Invalidate(); };
+            _input.GotFocus += (s, e) => { _focused = true; UpdatePlaceholder(); Invalidate(); };
             _input.LostFocus += (s, e) => { _focused = false; Invalidate(); };
 
             Controls.Add(_input);
