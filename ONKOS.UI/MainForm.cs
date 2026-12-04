@@ -57,6 +57,10 @@ namespace ONKOS.UI
         private string _lastShownNotificationId;
         private string _activeAreaFilter = "Todos";
         private bool _isSendingMode;
+        private bool _isLoadingFiles;
+        private int _actionProgressPct;
+        private string _actionProgressEta = string.Empty;
+        private string _actionProgressLabel = string.Empty;
         private bool _isDragHovering;
         private int _hoveredFileIndex = -1;
         private string _hoveredQueueKey = string.Empty;
@@ -74,6 +78,12 @@ namespace ONKOS.UI
         private readonly Label _lblUserName;
         private readonly Label _lblUserArea;
         private bool _hasUnreadNotifications;
+
+        // Barra de progreso moderna (Carga y Envío)
+        private readonly Panel _pnlActionProgress;
+        private readonly DoubleBufferedPanel _pnlProgressTrack;
+        private readonly Label _lblProgressCaption;
+        private readonly Label _lblProgressStats;
 
         // Estado 1: Vacío
         private readonly Panel _pnlEmptyState;
@@ -118,8 +128,8 @@ namespace ONKOS.UI
             Text = UiResources.AppTitle;
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96F, 96F);
-            Size = new Size(460, 760);
-            MinimumSize = new Size(410, 620);
+            Size = new Size(460, 780);
+            MinimumSize = new Size(410, 640);
             StartPosition = FormStartPosition.CenterScreen;
             KeyPreview = true;
             AllowDrop = true;
@@ -213,6 +223,52 @@ namespace ONKOS.UI
             _pnlBellBtn.Click += (s, e) => OpenActivityWindow("Alertas");
 
             _pnlHeader.Controls.AddRange(new Control[] { _lblUserName, _lblUserArea, _pnlBellBtn, _pnlAvatarBtn });
+
+            // Barra de progreso moderna (Carga y Envío)
+            _pnlActionProgress = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 42,
+                BackColor = _palette.WindowBg,
+                Padding = new Padding(18, 4, 18, 6)
+            };
+
+            var pnlProgTop = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 18,
+                BackColor = _palette.WindowBg
+            };
+
+            _lblProgressCaption = new Label
+            {
+                Text = "Listo",
+                Font = ThemeManager.SecondaryFont,
+                ForeColor = _palette.TextSecondary,
+                Dock = DockStyle.Left,
+                AutoSize = true
+            };
+
+            _lblProgressStats = new Label
+            {
+                Text = "0%",
+                Font = ThemeManager.SecondaryFont,
+                ForeColor = _palette.AccentStart,
+                Dock = DockStyle.Right,
+                AutoSize = true
+            };
+            pnlProgTop.Controls.AddRange(new Control[] { _lblProgressCaption, _lblProgressStats });
+
+            _pnlProgressTrack = new DoubleBufferedPanel
+            {
+                Dock = DockStyle.Fill,
+                Height = 8,
+                BackColor = _palette.SurfaceBg
+            };
+            _pnlProgressTrack.Paint += OnProgressTrackPaint;
+
+            _pnlActionProgress.Controls.Add(_pnlProgressTrack);
+            _pnlActionProgress.Controls.Add(pnlProgTop);
 
             // Estado 1: Vacío
             _pnlEmptyState = new Panel
@@ -601,7 +657,7 @@ namespace ONKOS.UI
             _fadeTimer = new System.Windows.Forms.Timer { Interval = 18 };
             _fadeTimer.Tick += OnFadeTick;
 
-            _liveSyncTimer = new System.Windows.Forms.Timer { Interval = 900 };
+            _liveSyncTimer = new System.Windows.Forms.Timer { Interval = 400 };
             _liveSyncTimer.Tick += OnLiveSyncTimerTick;
 
             _discovery.PeersUpdated += OnDiscoveryPeersUpdated;
@@ -620,12 +676,97 @@ namespace ONKOS.UI
             Controls.Add(_pnlEmptyState);
             Controls.Add(_pnlComposeState);
             Controls.Add(_pnlSendingState);
+            Controls.Add(_pnlActionProgress);
             Controls.Add(_pnlFooter);
             Controls.Add(_pnlHeader);
 
             LayoutChromeControls();
             SyncVisualState();
             LayoutDropZoneControls();
+            UpdateActionProgressBar(0, string.Empty, "Listo");
+        }
+
+        private void OnProgressTrackPaint(object sender, PaintEventArgs e)
+        {
+            if (_pnlProgressTrack == null)
+                return;
+
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            int w = _pnlProgressTrack.Width;
+            int h = _pnlProgressTrack.Height;
+            if (w <= 2 || h <= 2)
+                return;
+
+            var trackRect = new RectangleF(0, 0, w, h);
+            float radius = h / 2F;
+
+            using (GraphicsPath trackPath = ThemeManager.CreateRoundedRectangle(trackRect, radius))
+            using (var trackBrush = new SolidBrush(_palette.SurfaceBg))
+            using (var borderPen = new Pen(_palette.BorderSoft, 1F))
+            {
+                e.Graphics.FillPath(trackBrush, trackPath);
+                e.Graphics.DrawPath(borderPen, trackPath);
+            }
+
+            int pct = Math.Max(0, Math.Min(100, _actionProgressPct));
+            if (pct > 0)
+            {
+                float fillW = Math.Max(radius * 2F, (w * pct) / 100F);
+                fillW = Math.Min(w, fillW);
+                var fillRect = new RectangleF(0, 0, fillW, h);
+                using (GraphicsPath fillPath = ThemeManager.CreateRoundedRectangle(fillRect, radius))
+                using (var grad = new LinearGradientBrush(
+                    new RectangleF(0, 0, Math.Max(10F, fillW), Math.Max(4F, h)),
+                    _palette.AccentStart,
+                    _palette.AccentEnd,
+                    LinearGradientMode.Horizontal))
+                {
+                    e.Graphics.FillPath(grad, fillPath);
+                }
+            }
+        }
+
+        private void UpdateActionProgressBar(int pct, string etaText, string captionText)
+        {
+            if (IsDisposed || Disposing)
+                return;
+
+            if (InvokeRequired)
+            {
+                try { BeginInvoke(new Action(() => UpdateActionProgressBar(pct, etaText, captionText))); }
+                catch (ObjectDisposedException) { }
+                return;
+            }
+
+            _actionProgressPct = Math.Max(0, Math.Min(100, pct));
+            _actionProgressEta = etaText ?? string.Empty;
+            _actionProgressLabel = captionText ?? "Listo";
+
+            _lblProgressCaption.Text = _actionProgressLabel;
+            _lblProgressStats.Text = string.IsNullOrWhiteSpace(_actionProgressEta)
+                ? $"{_actionProgressPct}%"
+                : $"{_actionProgressPct}% · {_actionProgressEta}";
+
+            _pnlProgressTrack.Invalidate();
+        }
+
+        private async Task CompleteAndResetProgressAsync(string finishedLabel)
+        {
+            UpdateActionProgressBar(100, "0 s", finishedLabel);
+            await Task.Delay(650).ConfigureAwait(true);
+            UpdateActionProgressBar(0, string.Empty, "Listo");
+        }
+
+        private static string FormatEtaSeconds(double seconds)
+        {
+            if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds <= 0.2)
+                return "menos de 1 s";
+            if (seconds < 60.0)
+                return $"faltan {(int)Math.Ceiling(seconds)} s";
+            TimeSpan ts = TimeSpan.FromSeconds(Math.Ceiling(seconds));
+            if (ts.TotalHours >= 1.0)
+                return $"faltan {(int)ts.TotalHours} h {ts.Minutes} m";
+            return $"faltan {ts.Minutes} m {ts.Seconds:D2} s";
         }
 
         private static void RunFireAndForget(Task task, string context)
@@ -716,7 +857,7 @@ namespace ONKOS.UI
         {
             if (peer == null || peer.LastSeenUtc == DateTime.MinValue)
                 return false;
-            return (DateTime.UtcNow - peer.LastSeenUtc).TotalSeconds <= 45;
+            return (DateTime.UtcNow - peer.LastSeenUtc).TotalSeconds <= 60;
         }
 
         private static string BuildJobKey(TransferJob job)
@@ -963,7 +1104,52 @@ namespace ONKOS.UI
             _lblServiceStatus.Text = IsServiceRunning() ? "Servicio activo" : "Servicio en pausa";
 
             if (_isSendingMode)
+            {
                 SyncQueueCards(forceRebuild: false);
+                SyncSendProgressFromQueue();
+            }
+            else if (!_isLoadingFiles && _actionProgressPct > 0)
+            {
+                UpdateActionProgressBar(0, string.Empty, "Listo");
+            }
+        }
+
+        private void SyncSendProgressFromQueue()
+        {
+            List<TransferJob> jobs = _queue.GetSnapshot();
+            if (jobs.Count == 0)
+            {
+                UpdateActionProgressBar(0, string.Empty, "Listo");
+                return;
+            }
+
+            long total = jobs.Sum(j => Math.Max(0L, j.TotalBytes));
+            long sent = jobs.Sum(j => Math.Max(0L, j.SentBytes));
+            bool anyActive = jobs.Any(j => j.State == QueueJobState.Running || j.State == QueueJobState.Queued || j.State == QueueJobState.Paused);
+
+            int pct;
+            if (total > 0L)
+                pct = (int)Math.Min(100L, Math.Round((sent * 100.0) / total));
+            else
+                pct = jobs.All(j => j.State == QueueJobState.Completed) ? 100 : 0;
+
+            double maxEtaSec = 0.0;
+            foreach (TransferJob j in jobs.Where(j => j.State == QueueJobState.Running && j.EstimatedRemaining.HasValue))
+            {
+                double sec = j.EstimatedRemaining.Value.TotalSeconds;
+                if (sec > maxEtaSec)
+                    maxEtaSec = sec;
+            }
+
+            if (anyActive)
+            {
+                string eta = maxEtaSec > 0.1 ? FormatEtaSeconds(maxEtaSec) : "calculando...";
+                UpdateActionProgressBar(pct, eta, "Enviando archivos...");
+            }
+            else if (pct >= 100)
+            {
+                RunFireAndForget(CompleteAndResetProgressAsync("Envío completado"), "CompleteAndResetProgress(Send)");
+            }
         }
 
         private void RefreshActivityBadge(bool showToastForNew)
@@ -1073,7 +1259,10 @@ namespace ONKOS.UI
                 _lnkComposeViewQueue.Visible = hasQueueItems;
 
             if (_isSendingMode)
+            {
                 SyncQueueCards(forceRebuild: false);
+                SyncSendProgressFromQueue();
+            }
             UpdateSendPillAppearance();
         }
 
@@ -1096,11 +1285,12 @@ namespace ONKOS.UI
             {
                 try
                 {
-                    BeginInvoke(new Action(() =>
+                    BeginInvoke(new Action(async () =>
                     {
                         SyncQueueCards(forceRebuild: true);
                         UpdateSendPillAppearance();
                         RefreshActivityBadge(showToastForNew: true);
+                        await CompleteAndResetProgressAsync(fail > 0 ? "Envío finalizado con pendientes" : "Envío completado");
                     }));
                 }
                 catch (ObjectDisposedException) { }
@@ -1110,6 +1300,7 @@ namespace ONKOS.UI
                 SyncQueueCards(forceRebuild: true);
                 UpdateSendPillAppearance();
                 RefreshActivityBadge(showToastForNew: true);
+                RunFireAndForget(CompleteAndResetProgressAsync(fail > 0 ? "Envío finalizado con pendientes" : "Envío completado"), "CompleteAndResetProgress(Batch)");
             }
         }
 
@@ -1151,6 +1342,7 @@ namespace ONKOS.UI
         private void ExitSendingViewToNewSend()
         {
             _isSendingMode = false;
+            UpdateActionProgressBar(0, string.Empty, "Listo");
             SyncVisualState();
         }
 
@@ -1158,6 +1350,7 @@ namespace ONKOS.UI
         {
             _isSendingMode = true;
             SyncVisualState();
+            SyncSendProgressFromQueue();
         }
 
         private void UpdateSendPillAppearance()
@@ -1179,7 +1372,7 @@ namespace ONKOS.UI
 
             int files = _selectedPaths.Count;
             int peers = _selectedPeerKeys.Count;
-            _btnSendPill.Enabled = files > 0 && peers > 0;
+            _btnSendPill.Enabled = files > 0 && peers > 0 && !_isLoadingFiles;
             _btnSendPill.Text = (files > 0 && peers > 0)
                 ? $"Enviar {files} → {peers}"
                 : UiResources.SendBaseText;
@@ -1842,7 +2035,7 @@ namespace ONKOS.UI
                         string speed = curJob.BytesPerSecond > 0 ? FormatBytes((long)curJob.BytesPerSecond) + "/s" : string.Empty;
                         string leftText = $"{(int)Math.Round(pct)}%{(string.IsNullOrEmpty(speed) ? string.Empty : " · " + speed)}";
                         string etaText = curJob.EstimatedRemaining.HasValue && curRunning
-                            ? $"faltan {Math.Max(1, (int)curJob.EstimatedRemaining.Value.TotalSeconds)} s"
+                            ? FormatEtaSeconds(curJob.EstimatedRemaining.Value.TotalSeconds)
                             : (curPaused ? "En pausa" : string.Empty);
 
                         TextRenderer.DrawText(
@@ -1857,7 +2050,7 @@ namespace ONKOS.UI
                             e.Graphics,
                             etaText,
                             ThemeManager.SecondaryFont,
-                            new Rectangle(card.Width - 130, 57, 118, 16),
+                            new Rectangle(card.Width - 135, 57, 123, 16),
                             _palette.TextSecondary,
                             TextFormatFlags.Right);
                     }
@@ -1974,18 +2167,36 @@ namespace ONKOS.UI
 
         private async Task AddPathsAsync(IEnumerable<string> paths)
         {
+            _isLoadingFiles = true;
+            UpdateSendPillAppearance();
+            Stopwatch sw = Stopwatch.StartNew();
+
             try
             {
+                List<string> candidates = (paths ?? Enumerable.Empty<string>())
+                    .Where(p => !string.IsNullOrWhiteSpace(p) && (File.Exists(p) || Directory.Exists(p)))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
                 int added = 0;
-                foreach (string p in paths)
+                int totalCandidates = Math.Max(1, candidates.Count);
+
+                UpdateActionProgressBar(5, "calculando...", $"Cargando {candidates.Count} {(candidates.Count == 1 ? "elemento" : "elementos")}...");
+
+                for (int i = 0; i < candidates.Count; i++)
                 {
-                    if (string.IsNullOrWhiteSpace(p)) continue;
-                    if (!File.Exists(p) && !Directory.Exists(p)) continue;
+                    string p = candidates[i];
                     if (!_selectedPaths.Any(x => string.Equals(x, p, StringComparison.OrdinalIgnoreCase)))
                     {
                         _selectedPaths.Add(p);
                         added++;
                     }
+
+                    int pct = (int)Math.Round(((i + 1) * 65.0) / totalCandidates);
+                    double elapsed = Math.Max(0.05, sw.Elapsed.TotalSeconds);
+                    double estTotal = (elapsed / Math.Max(1, i + 1)) * totalCandidates;
+                    string eta = FormatEtaSeconds(Math.Max(0.0, estTotal - elapsed));
+                    UpdateActionProgressBar(pct, eta, "Cargando archivos...");
                 }
 
                 if (_isSendingMode && added > 0)
@@ -1999,13 +2210,21 @@ namespace ONKOS.UI
 
                 SyncVisualState();
                 await RecalculateSelectionSizeAsync().ConfigureAwait(true);
+                await CompleteAndResetProgressAsync("Archivos cargados").ConfigureAwait(true);
             }
             catch (OperationCanceledException)
             {
+                UpdateActionProgressBar(0, string.Empty, "Listo");
             }
             catch (Exception ex)
             {
                 FileLogger.Instance.Warn("UI.MainForm", $"Error al agregar rutas ({ex.Message}).");
+                UpdateActionProgressBar(0, string.Empty, "Listo");
+            }
+            finally
+            {
+                _isLoadingFiles = false;
+                UpdateSendPillAppearance();
             }
         }
 
@@ -2024,11 +2243,23 @@ namespace ONKOS.UI
         private async Task RecalculateSelectionSizeAsync()
         {
             long total = 0L;
-            foreach (string p in _selectedPaths.ToList())
+            List<string> snapshot = _selectedPaths.ToList();
+            int totalItems = Math.Max(1, snapshot.Count);
+            Stopwatch sw = Stopwatch.StartNew();
+
+            for (int i = 0; i < snapshot.Count; i++)
             {
+                string p = snapshot[i];
                 PathSizeSummary summary = await PathSizeCache.GetOrComputeAsync(p, _uiCts.Token).ConfigureAwait(true);
                 total += summary.TotalBytes;
+
+                int pct = 65 + (int)Math.Round(((i + 1) * 35.0) / totalItems);
+                double elapsed = Math.Max(0.05, sw.Elapsed.TotalSeconds);
+                double estTotal = (elapsed / Math.Max(1, i + 1)) * totalItems;
+                string eta = FormatEtaSeconds(Math.Max(0.0, estTotal - elapsed));
+                UpdateActionProgressBar(Math.Min(99, pct), eta, "Calculando tamaño...");
             }
+
             _cachedSelectionBytes = total;
             if (!IsDisposed && !Disposing && !_isSendingMode && _selectedPaths.Count > 0)
                 RebuildFileCards();
@@ -2046,6 +2277,7 @@ namespace ONKOS.UI
                     "Continuar"))
                 {
                     _queue.CancelAllActive();
+                    UpdateActionProgressBar(0, string.Empty, "Listo");
                     UpdateSendPillAppearance();
                 }
                 return;
@@ -2097,12 +2329,15 @@ namespace ONKOS.UI
             int fileCount = itemsToSend.Count;
             int peerCount = targets.Count;
 
+            UpdateActionProgressBar(1, "preparando...", "Preparando envío...");
+
             try
             {
-                _queue.EnqueueBatch(itemsToSend, targets);
+                await Task.Run(() => _queue.EnqueueBatch(itemsToSend, targets)).ConfigureAwait(true);
             }
             catch (Exception ex)
             {
+                UpdateActionProgressBar(0, string.Empty, "Listo");
                 ModernAlertDialog.ShowError(this, "No se pudo iniciar el envío", ex.Message);
                 return;
             }
@@ -2115,7 +2350,7 @@ namespace ONKOS.UI
             _lblSendSummary.Text = $"{fileCount} {(fileCount == 1 ? "archivo" : "archivos")} → {peerCount} {(peerCount == 1 ? "equipo" : "equipos")}";
 
             SyncVisualState();
-            await RecalculateSelectionSizeAsync().ConfigureAwait(true);
+            SyncSendProgressFromQueue();
         }
 
         public void BringToFrontFromSecondInstance()
@@ -2177,6 +2412,10 @@ namespace ONKOS.UI
             BackColor = _palette.WindowBg;
             ForeColor = _palette.TextPrimary;
             _pnlHeader.BackColor = _palette.WindowBg;
+            _pnlActionProgress.BackColor = _palette.WindowBg;
+            _pnlProgressTrack.BackColor = _palette.SurfaceBg;
+            _lblProgressCaption.ForeColor = _palette.TextSecondary;
+            _lblProgressStats.ForeColor = _palette.AccentStart;
             _pnlEmptyState.BackColor = _palette.WindowBg;
             _pnlDropZone.BackColor = _palette.SurfaceBg;
             _lnkChooseFolder.BackColor = _palette.SurfaceBg;
@@ -2207,6 +2446,7 @@ namespace ONKOS.UI
             ThemeManager.ConfigureSmoothButton(_btnSendPill, _palette, ButtonVariant.Primary, 20);
             LayoutChromeControls();
             SyncVisualState();
+            _pnlProgressTrack.Invalidate();
             Invalidate(true);
         }
 
