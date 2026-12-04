@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using System.Threading;
 using System.Threading.Tasks;
@@ -49,6 +50,7 @@ namespace ONKOS.UI
         private readonly ContextMenuStrip _trayMenu;
         private readonly ContextMenuStrip _avatarMenu;
         private readonly Action<IReadOnlyList<TransferJob>> _batchCompletedHandler;
+        private readonly Dictionary<string, Bitmap> _shellIconCache = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
 
         private PeerInfo _localProfile;
         private ThemePalette _palette;
@@ -81,12 +83,6 @@ namespace ONKOS.UI
         private readonly Label _lblUserArea;
         private bool _hasUnreadNotifications;
 
-        // Barra de progreso moderna (Carga y Envío)
-        private readonly Panel _pnlActionProgress;
-        private readonly DoubleBufferedPanel _pnlProgressTrack;
-        private readonly Label _lblProgressCaption;
-        private readonly Label _lblProgressStats;
-
         // Estado 1: Vacío
         private readonly Panel _pnlEmptyState;
         private readonly DoubleBufferedPanel _pnlDropZone;
@@ -112,8 +108,13 @@ namespace ONKOS.UI
         private readonly Label _lblSendingProgressTitle;
         private readonly ModernScrollContainer _scrollQueue;
 
-        // Pie
+        // Pie inferior (incluye barra de progreso abajo)
         private readonly Panel _pnlFooter;
+        private readonly Panel _pnlActionProgress;
+        private readonly DoubleBufferedPanel _pnlProgressTrack;
+        private readonly Label _lblProgressCaption;
+        private readonly Label _lblProgressStats;
+        private readonly Panel _pnlFooterControlsRow;
         private readonly Panel _pnlLockBadge;
         private readonly Panel _pnlServiceDot;
         private readonly Label _lblServiceStatus;
@@ -279,52 +280,6 @@ namespace ONKOS.UI
                 _pnlBellBtn,
                 _pnlAvatarBtn
             });
-
-            // Barra de progreso moderna (Carga y Envío)
-            _pnlActionProgress = new Panel
-            {
-                Dock = DockStyle.Top,
-                Height = 42,
-                BackColor = _palette.WindowBg,
-                Padding = new Padding(18, 4, 18, 6)
-            };
-
-            var pnlProgTop = new Panel
-            {
-                Dock = DockStyle.Top,
-                Height = 18,
-                BackColor = _palette.WindowBg
-            };
-
-            _lblProgressCaption = new Label
-            {
-                Text = "Listo",
-                Font = ThemeManager.SecondaryFont,
-                ForeColor = _palette.TextSecondary,
-                Dock = DockStyle.Left,
-                AutoSize = true
-            };
-
-            _lblProgressStats = new Label
-            {
-                Text = "0%",
-                Font = ThemeManager.SecondaryFont,
-                ForeColor = _palette.AccentStart,
-                Dock = DockStyle.Right,
-                AutoSize = true
-            };
-            pnlProgTop.Controls.AddRange(new Control[] { _lblProgressCaption, _lblProgressStats });
-
-            _pnlProgressTrack = new DoubleBufferedPanel
-            {
-                Dock = DockStyle.Fill,
-                Height = 8,
-                BackColor = _palette.WindowBg
-            };
-            _pnlProgressTrack.Paint += OnProgressTrackPaint;
-
-            _pnlActionProgress.Controls.Add(_pnlProgressTrack);
-            _pnlActionProgress.Controls.Add(pnlProgTop);
 
             // Estado 1: Vacío
             _pnlEmptyState = new Panel
@@ -647,19 +602,70 @@ namespace ONKOS.UI
             _pnlSendingState.Controls.Add(pnlSendingHeader);
             _pnlSendingState.Controls.Add(pnlBatchBanner);
 
-            // Barra inferior
+            // Pie inferior con barra de progreso en la parte inferior
             _pnlFooter = new Panel
             {
                 Dock = DockStyle.Bottom,
-                Height = 64,
+                Height = 104,
                 BackColor = _palette.WindowBg,
-                Padding = new Padding(18, 10, 18, 12)
+                Padding = new Padding(18, 4, 18, 10)
+            };
+
+            _pnlActionProgress = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 36,
+                BackColor = _palette.WindowBg,
+                Padding = new Padding(0, 0, 0, 4)
+            };
+
+            var pnlProgTop = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 16,
+                BackColor = _palette.WindowBg
+            };
+
+            _lblProgressCaption = new Label
+            {
+                Text = "Listo",
+                Font = ThemeManager.SecondaryFont,
+                ForeColor = _palette.TextSecondary,
+                Dock = DockStyle.Left,
+                AutoSize = true
+            };
+
+            _lblProgressStats = new Label
+            {
+                Text = "0%",
+                Font = ThemeManager.SecondaryFont,
+                ForeColor = _palette.AccentStart,
+                Dock = DockStyle.Right,
+                AutoSize = true
+            };
+            pnlProgTop.Controls.AddRange(new Control[] { _lblProgressCaption, _lblProgressStats });
+
+            _pnlProgressTrack = new DoubleBufferedPanel
+            {
+                Dock = DockStyle.Fill,
+                Height = 8,
+                BackColor = _palette.WindowBg
+            };
+            _pnlProgressTrack.Paint += OnProgressTrackPaint;
+
+            _pnlActionProgress.Controls.Add(_pnlProgressTrack);
+            _pnlActionProgress.Controls.Add(pnlProgTop);
+
+            _pnlFooterControlsRow = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = _palette.WindowBg
             };
 
             _pnlLockBadge = new DoubleBufferedPanel
             {
                 Size = new Size(18, 18),
-                Location = new Point(18, 22),
+                Location = new Point(0, 16),
                 BackColor = _palette.WindowBg,
                 Cursor = Cursors.Hand
             };
@@ -670,7 +676,7 @@ namespace ONKOS.UI
             _pnlServiceDot = new DoubleBufferedPanel
             {
                 Size = new Size(8, 8),
-                Location = new Point(42, 27),
+                Location = new Point(24, 21),
                 BackColor = _palette.WindowBg
             };
             _pnlServiceDot.Paint += OnServiceDotPaint;
@@ -681,7 +687,7 @@ namespace ONKOS.UI
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
                 BackColor = _palette.WindowBg,
-                Location = new Point(54, 22),
+                Location = new Point(36, 16),
                 AutoSize = true
             };
 
@@ -689,7 +695,7 @@ namespace ONKOS.UI
             {
                 Text = string.Empty,
                 Size = new Size(88, 30),
-                Location = new Point(140, 17),
+                Location = new Point(122, 10),
                 Visible = false,
                 TabStop = true
             };
@@ -700,14 +706,14 @@ namespace ONKOS.UI
             {
                 Text = UiResources.SendBaseText,
                 Size = new Size(188, 40),
-                Location = new Point(Math.Max(234, ClientSize.Width - 206), 12),
+                Location = new Point(Math.Max(216, _pnlFooterControlsRow.Width - 188), 6),
                 Enabled = false,
                 TabStop = true
             };
             ThemeManager.ConfigureSmoothButton(_btnSendPill, _palette, ButtonVariant.Primary, 20);
             _btnSendPill.Click += BtnSendPill_Click;
 
-            _pnlFooter.Controls.AddRange(new Control[]
+            _pnlFooterControlsRow.Controls.AddRange(new Control[]
             {
                 _pnlLockBadge,
                 _pnlServiceDot,
@@ -715,6 +721,10 @@ namespace ONKOS.UI
                 _btnNewReceivedChip,
                 _btnSendPill
             });
+            _pnlFooterControlsRow.Resize += (s, e) => LayoutChromeControls();
+
+            _pnlFooter.Controls.Add(_pnlFooterControlsRow);
+            _pnlFooter.Controls.Add(_pnlActionProgress);
 
             // Bandeja del sistema
             _trayMenu = new ContextMenuStrip();
@@ -755,7 +765,6 @@ namespace ONKOS.UI
             Controls.Add(_pnlEmptyState);
             Controls.Add(_pnlComposeState);
             Controls.Add(_pnlSendingState);
-            Controls.Add(_pnlActionProgress);
             Controls.Add(_pnlFooter);
             Controls.Add(_pnlHeader);
 
@@ -763,6 +772,45 @@ namespace ONKOS.UI
             SyncVisualState();
             LayoutDropZoneControls();
             UpdateActionProgressBar(0, string.Empty, "Listo");
+        }
+
+        private Bitmap GetNativeShellIconBitmap(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return null;
+
+            bool isDir = Directory.Exists(path);
+            string key = isDir ? "<DIR>" : Path.GetExtension(path).ToLowerInvariant();
+            if (string.IsNullOrEmpty(key))
+                key = "<FILE>";
+
+            if (_shellIconCache.TryGetValue(key, out Bitmap cached) && cached != null)
+                return cached;
+
+            try
+            {
+                SHFILEINFO shfi = new SHFILEINFO();
+                uint flags = SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES;
+                uint attrs = isDir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+
+                IntPtr res = SHGetFileInfo(path, attrs, ref shfi, (uint)Marshal.SizeOf(shfi), flags);
+                if (res != IntPtr.Zero && shfi.hIcon != IntPtr.Zero)
+                {
+                    Bitmap bmp;
+                    using (Icon tempIcon = Icon.FromHandle(shfi.hIcon))
+                    {
+                        bmp = tempIcon.ToBitmap();
+                    }
+                    DestroyIcon(shfi.hIcon);
+                    _shellIconCache[key] = bmp;
+                    return bmp;
+                }
+            }
+            catch
+            {
+            }
+
+            return null;
         }
 
         private void OnLogoButtonClicked()
@@ -798,11 +846,10 @@ namespace ONKOS.UI
             }
             using (var pen = new Pen(Color.White, 1.9F) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             {
-                // Flecha superior hacia la derecha
                 e.Graphics.DrawLine(pen, 10, 14, 23, 14);
                 e.Graphics.DrawLine(pen, 19, 10, 23, 14);
                 e.Graphics.DrawLine(pen, 19, 18, 23, 14);
-                // Flecha inferior hacia la izquierda
+
                 e.Graphics.DrawLine(pen, 24, 21, 11, 21);
                 e.Graphics.DrawLine(pen, 15, 17, 11, 21);
                 e.Graphics.DrawLine(pen, 15, 25, 11, 21);
@@ -828,7 +875,6 @@ namespace ONKOS.UI
             {
                 if (isDark)
                 {
-                    // Sol en modo oscuro para volver a tema claro
                     e.Graphics.DrawEllipse(iconPen, 12.5F, 12.5F, 9F, 9F);
                     e.Graphics.DrawLine(iconPen, 17, 7, 17, 9.5F);
                     e.Graphics.DrawLine(iconPen, 17, 24.5F, 17, 27);
@@ -837,7 +883,6 @@ namespace ONKOS.UI
                 }
                 else
                 {
-                    // Luna creciente en modo claro para pasar a tema oscuro
                     using (var moonPath = new GraphicsPath())
                     {
                         moonPath.AddArc(10F, 10F, 14F, 14F, 40F, 260F);
@@ -973,13 +1018,17 @@ namespace ONKOS.UI
             if (_pnlThemeBtn != null)
                 _pnlThemeBtn.Location = new Point(Math.Max(70, w - 132), 17);
 
-            int leftReserve = (_btnNewReceivedChip != null && _btnNewReceivedChip.Visible) ? 234 : 142;
+            int rowW = (_pnlFooterControlsRow != null && _pnlFooterControlsRow.ClientSize.Width > 0)
+                ? _pnlFooterControlsRow.ClientSize.Width
+                : Math.Max(200, w - 36);
+
+            int leftReserve = (_btnNewReceivedChip != null && _btnNewReceivedChip.Visible) ? 214 : 126;
             if (_btnSendPill != null)
             {
-                int avail = Math.Max(96, w - leftReserve - 18);
+                int avail = Math.Max(96, rowW - leftReserve);
                 int pillW = Math.Min(195, avail);
                 _btnSendPill.Size = new Size(pillW, 40);
-                _btnSendPill.Location = new Point(w - pillW - 18, 12);
+                _btnSendPill.Location = new Point(Math.Max(0, rowW - pillW), 6);
             }
         }
 
@@ -1254,6 +1303,13 @@ namespace ONKOS.UI
             _fadeTimer.Dispose();
             _liveSyncTimer.Stop();
             _liveSyncTimer.Dispose();
+
+            foreach (Bitmap bmp in _shellIconCache.Values)
+            {
+                try { bmp?.Dispose(); }
+                catch { }
+            }
+            _shellIconCache.Clear();
 
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
@@ -1634,9 +1690,18 @@ namespace ONKOS.UI
                         e.Graphics.DrawPath(p, gp);
                     }
 
-                    LineIconKind kind = LineIcons.DetectFileKind(path);
-                    Color iconCol = kind == LineIconKind.Folder ? _palette.StatusWarning : _palette.AccentStart;
-                    LineIcons.DrawIcon(e.Graphics, kind, new Rectangle(12, 14, 24, 24), iconCol, 1.7F);
+                    Bitmap nativeIcon = GetNativeShellIconBitmap(path);
+                    if (nativeIcon != null)
+                    {
+                        e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        e.Graphics.DrawImage(nativeIcon, new Rectangle(13, 15, 22, 22));
+                    }
+                    else
+                    {
+                        LineIconKind kind = LineIcons.DetectFileKind(path);
+                        Color iconCol = kind == LineIconKind.Folder ? _palette.StatusWarning : _palette.AccentStart;
+                        LineIcons.DrawIcon(e.Graphics, kind, new Rectangle(12, 14, 24, 24), iconCol, 1.7F);
+                    }
 
                     string name = Path.GetFileName(path);
                     if (string.IsNullOrEmpty(name)) name = path;
@@ -2157,13 +2222,22 @@ namespace ONKOS.UI
                         e.Graphics.DrawPath(border, gp);
                     }
 
-                    LineIconKind stIcon = curDone
-                        ? LineIconKind.CheckCircle
-                        : (curPaused ? LineIconKind.PauseIcon : (curFailed ? LineIconKind.ErrorCircle : LineIcons.DetectFileKind(curJob.ItemName)));
-                    Color stColor = curDone
-                        ? _palette.StatusSuccess
-                        : ((curPaused || curApproval) ? _palette.StatusWarning : (curFailed ? _palette.StatusError : _palette.AccentStart));
-                    LineIcons.DrawIcon(e.Graphics, stIcon, new Rectangle(12, 14, 22, 22), stColor, 1.7F);
+                    Bitmap nativeIcon = GetNativeShellIconBitmap(curJob.SourcePath);
+                    if (nativeIcon != null)
+                    {
+                        e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        e.Graphics.DrawImage(nativeIcon, new Rectangle(13, 15, 22, 22));
+                    }
+                    else
+                    {
+                        LineIconKind stIcon = curDone
+                            ? LineIconKind.CheckCircle
+                            : (curPaused ? LineIconKind.PauseIcon : (curFailed ? LineIconKind.ErrorCircle : LineIcons.DetectFileKind(curJob.ItemName)));
+                        Color stColor = curDone
+                            ? _palette.StatusSuccess
+                            : ((curPaused || curApproval) ? _palette.StatusWarning : (curFailed ? _palette.StatusError : _palette.AccentStart));
+                        LineIcons.DrawIcon(e.Graphics, stIcon, new Rectangle(12, 14, 22, 22), stColor, 1.7F);
+                    }
 
                     int titleRightMargin = curFailed ? 114 : 96;
                     TextRenderer.DrawText(
@@ -2342,15 +2416,77 @@ namespace ONKOS.UI
 
         private void PickFilesDialog()
         {
-            using (var ofd = new OpenFileDialog { Multiselect = true, Title = UiResources.AppTitle })
+            using (var ofd = new OpenFileDialog
             {
-                if (ofd.ShowDialog(this) == DialogResult.OK)
-                    RunFireAndForget(AddPathsAsync(ofd.FileNames), "AddPathsAsync(OpenFileDialog)");
+                Multiselect = true,
+                Title = "Seleccionar archivos o carpetas",
+                ValidateNames = false,
+                CheckFileExists = false,
+                CheckPathExists = true,
+                FileName = "Carpeta.Seleccion"
+            })
+            {
+                if (ofd.ShowDialog(this) == DialogResult.OK && ofd.FileNames != null && ofd.FileNames.Length > 0)
+                {
+                    var picked = new List<string>();
+                    foreach (string raw in ofd.FileNames)
+                    {
+                        if (string.IsNullOrWhiteSpace(raw))
+                            continue;
+                        if (File.Exists(raw) || Directory.Exists(raw))
+                        {
+                            picked.Add(raw);
+                            continue;
+                        }
+                        string parent = Path.GetDirectoryName(raw);
+                        if (!string.IsNullOrWhiteSpace(parent) && Directory.Exists(parent))
+                            picked.Add(parent);
+                    }
+                    if (picked.Count > 0)
+                        RunFireAndForget(AddPathsAsync(picked.Distinct(StringComparer.OrdinalIgnoreCase)), "AddPathsAsync(MultiPick)");
+                }
             }
         }
 
         private void PickFolderDialog()
         {
+            using (var ofd = new OpenFileDialog
+            {
+                Multiselect = true,
+                Title = "Seleccionar una o varias carpetas",
+                ValidateNames = false,
+                CheckFileExists = false,
+                CheckPathExists = true,
+                FileName = "Seleccionar.Carpeta"
+            })
+            {
+                if (ofd.ShowDialog(this) == DialogResult.OK && ofd.FileNames != null && ofd.FileNames.Length > 0)
+                {
+                    var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (string raw in ofd.FileNames)
+                    {
+                        if (string.IsNullOrWhiteSpace(raw))
+                            continue;
+                        if (Directory.Exists(raw))
+                        {
+                            folders.Add(raw);
+                        }
+                        else
+                        {
+                            string dir = Path.GetDirectoryName(raw);
+                            if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
+                                folders.Add(dir);
+                        }
+                    }
+
+                    if (folders.Count > 0)
+                    {
+                        RunFireAndForget(AddPathsAsync(folders), "AddPathsAsync(MultipleFolders)");
+                        return;
+                    }
+                }
+            }
+
             using (var fbd = new FolderBrowserDialog { Description = UiResources.AppTitle })
             {
                 if (fbd.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(fbd.SelectedPath))
@@ -2389,7 +2525,7 @@ namespace ONKOS.UI
                     double elapsed = Math.Max(0.05, sw.Elapsed.TotalSeconds);
                     double estTotal = (elapsed / Math.Max(1, i + 1)) * totalCandidates;
                     string eta = FormatEtaSeconds(Math.Max(0.0, estTotal - elapsed));
-                    UpdateActionProgressBar(pct, eta, "Cargando archivos...");
+                    UpdateActionProgressBar(pct, eta, "Cargando archivos y carpetas...");
                 }
 
                 if (_isSendingMode && added > 0)
@@ -2403,7 +2539,7 @@ namespace ONKOS.UI
 
                 SyncVisualState();
                 await RecalculateSelectionSizeAsync().ConfigureAwait(true);
-                await CompleteAndResetProgressAsync("Archivos cargados").ConfigureAwait(true);
+                await CompleteAndResetProgressAsync("Elementos cargados").ConfigureAwait(true);
             }
             catch (OperationCanceledException)
             {
@@ -2633,6 +2769,7 @@ namespace ONKOS.UI
             _scrollQueue.BackColor = _palette.WindowBg;
             _lnkEditBatch.LinkColor = _palette.AccentStart;
             _pnlFooter.BackColor = _palette.WindowBg;
+            _pnlFooterControlsRow.BackColor = _palette.WindowBg;
             _pnlLockBadge.BackColor = _palette.WindowBg;
             _pnlServiceDot.BackColor = _palette.WindowBg;
             _lblUserName.ForeColor = _palette.TextPrimary;
@@ -2697,5 +2834,29 @@ namespace ONKOS.UI
             if (mb < 1024.0) return mb.ToString("0.#") + " MB";
             return (mb / 1024.0).ToString("0.##") + " GB";
         }
+
+        private const uint SHGFI_ICON = 0x000000100;
+        private const uint SHGFI_SMALLICON = 0x000000001;
+        private const uint SHGFI_USEFILEATTRIBUTES = 0x000000010;
+        private const uint FILE_ATTRIBUTE_DIRECTORY = 0x00000010;
+        private const uint FILE_ATTRIBUTE_NORMAL = 0x00000080;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct SHFILEINFO
+        {
+            public IntPtr hIcon;
+            public int iIcon;
+            public uint dwAttributes;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+            public string szDisplayName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
+            public string szTypeName;
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Auto)]
+        private static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool DestroyIcon(IntPtr hIcon);
     }
 }
