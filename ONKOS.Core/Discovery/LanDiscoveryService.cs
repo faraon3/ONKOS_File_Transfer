@@ -9,7 +9,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using ONKOS.Core.Logging;
 using ONKOS.Core.Models;
-using ONKOS.Core.Protocol;
 using ONKOS.Core.Security;
 using ONKOS.Core.Storage;
 
@@ -27,10 +26,10 @@ namespace ONKOS.Core.Discovery
         public const int DiscoveryPort = 5051;
         public const int TransferPort = 5050;
         private const string MagicPrefix = "ONKOS_ANN_V2";
-        private const int AnnounceIntervalMs = 4000;
-        private const int PresenceCheckIntervalMs = 6000;
-        private static readonly TimeSpan OnlineWindow = TimeSpan.FromSeconds(25);
-        private static readonly TimeSpan LocalIpCacheTtl = TimeSpan.FromSeconds(10);
+        private const int AnnounceIntervalMs = 8000;
+        private const int PresenceCheckIntervalMs = 25000;
+        private static readonly TimeSpan OnlineWindow = TimeSpan.FromSeconds(45);
+        private static readonly TimeSpan LocalIpCacheTtl = TimeSpan.FromSeconds(15);
 
         private readonly object _sync = new object();
         private readonly Dictionary<string, PeerInfo> _peersByKey =
@@ -40,9 +39,9 @@ namespace ONKOS.Core.Discovery
         private string _localFingerprint;
         private string _cachedIp = "127.0.0.1";
         private DateTime _cachedIpAtUtc = DateTime.MinValue;
-        private List<SubnetInfo> _cachedSubnets = new List<SubnetInfo>();
 
         private UdpClient _listener;
+        private UdpClient _sender;
         private CancellationTokenSource _cts;
         private bool _running;
 
@@ -63,7 +62,7 @@ namespace ONKOS.Core.Discovery
                 return "sin conexión reciente";
 
             TimeSpan delta = DateTime.UtcNow - peer.LastSeenUtc;
-            if (delta.TotalSeconds < 10)
+            if (delta.TotalSeconds < 12)
                 return "en línea";
             if (delta.TotalMinutes < 1)
                 return $"visto hace {(int)delta.TotalSeconds}s";
@@ -80,7 +79,6 @@ namespace ONKOS.Core.Discovery
                     return _cachedIp;
 
                 List<SubnetInfo> interfaces = DetectActiveLanSubnets();
-                _cachedSubnets = interfaces;
                 _cachedIp = interfaces.Count > 0 ? interfaces[0].LocalIp.ToString() : "127.0.0.1";
                 _cachedIpAtUtc = DateTime.UtcNow;
                 return _cachedIp;
@@ -206,6 +204,9 @@ namespace ONKOS.Core.Discovery
                 _listener.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                 _listener.EnableBroadcast = true;
                 _listener.Client.Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort));
+
+                _sender = new UdpClient(AddressFamily.InterNetwork);
+                _sender.EnableBroadcast = true;
 
                 RunSafeBackgroundTask("Discovery.Listen", () => ListenLoopAsync(token), token);
                 RunSafeBackgroundTask("Discovery.Announce", () => AnnounceLoopAsync(token), token);
@@ -488,28 +489,28 @@ namespace ONKOS.Core.Discovery
                 byte[] bytes = Encoding.UTF8.GetBytes(payload);
                 List<SubnetInfo> subnets = DetectActiveLanSubnets();
 
-                using (var sender = new UdpClient(AddressFamily.InterNetwork))
-                {
-                    sender.EnableBroadcast = true;
-                    foreach (SubnetInfo sub in subnets)
-                    {
-                        try
-                        {
-                            await sender.SendAsync(bytes, bytes.Length, new IPEndPoint(sub.BroadcastAddress, DiscoveryPort)).ConfigureAwait(false);
-                        }
-                        catch (SocketException ex)
-                        {
-                            FileLogger.Instance.Warn("Discovery.Broadcast", $"Fallo enviando anuncio en {sub.BroadcastAddress} ({ex.Message}).");
-                        }
-                    }
+                UdpClient sender = _sender;
+                if (sender == null)
+                    return;
 
+                foreach (SubnetInfo sub in subnets)
+                {
                     try
                     {
-                        await sender.SendAsync(bytes, bytes.Length, new IPEndPoint(IPAddress.Broadcast, DiscoveryPort)).ConfigureAwait(false);
+                        await sender.SendAsync(bytes, bytes.Length, new IPEndPoint(sub.BroadcastAddress, DiscoveryPort)).ConfigureAwait(false);
                     }
-                    catch (SocketException)
+                    catch (SocketException ex)
                     {
+                        FileLogger.Instance.Warn("Discovery.Broadcast", $"Fallo enviando anuncio en {sub.BroadcastAddress} ({ex.Message}).");
                     }
+                }
+
+                try
+                {
+                    await sender.SendAsync(bytes, bytes.Length, new IPEndPoint(IPAddress.Broadcast, DiscoveryPort)).ConfigureAwait(false);
+                }
+                catch (SocketException)
+                {
                 }
             }
             catch (Exception ex)
@@ -532,7 +533,7 @@ namespace ONKOS.Core.Discovery
                         snapshot = _peersByKey.Values.ToList();
                     }
 
-                    using (var sem = new SemaphoreSlim(8))
+                    using (var sem = new SemaphoreSlim(6))
                     {
                         var checks = new List<Task>();
 
@@ -550,7 +551,7 @@ namespace ONKOS.Core.Discovery
                                     await sem.WaitAsync(token).ConfigureAwait(false);
                                     entered = true;
 
-                                    bool open = await ProbeTcpPortAsync(targetPeer.IPv4, TransferPort, 900, token).ConfigureAwait(false);
+                                    bool open = await ProbeTcpPortAsync(targetPeer.IPv4, TransferPort, 700, token).ConfigureAwait(false);
                                     if (open)
                                     {
                                         lock (_sync)
@@ -675,6 +676,10 @@ namespace ONKOS.Core.Discovery
             try { _listener?.Close(); }
             catch (SocketException) { }
             try { _listener?.Dispose(); }
+            catch (ObjectDisposedException) { }
+            try { _sender?.Close(); }
+            catch (SocketException) { }
+            try { _sender?.Dispose(); }
             catch (ObjectDisposedException) { }
             try { _cts?.Dispose(); }
             catch (ObjectDisposedException) { }
