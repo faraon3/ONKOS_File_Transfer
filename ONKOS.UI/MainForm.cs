@@ -55,13 +55,28 @@ namespace ONKOS.UI
             protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.ToolStrip.BackColor = _palette.SurfaceBg;
+
                 var rect = new RectangleF(0.5F, 0.5F, e.ToolStrip.Width - 1F, e.ToolStrip.Height - 1F);
                 using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(rect, 10F))
-                using (var brush = new SolidBrush(_palette.SurfaceBg))
-                using (var pen = new Pen(_palette.BorderSoft, 1F))
                 {
-                    e.Graphics.FillPath(brush, gp);
-                    e.Graphics.DrawPath(pen, gp);
+                    try
+                    {
+                        using (var regPath = ThemeManager.CreateRoundedRectangle(new RectangleF(0, 0, e.ToolStrip.Width, e.ToolStrip.Height), 10F))
+                        {
+                            e.ToolStrip.Region = new Region(regPath);
+                        }
+                    }
+                    catch
+                    {
+                    }
+
+                    using (var brush = new SolidBrush(_palette.SurfaceBg))
+                    using (var pen = new Pen(_palette.BorderSoft, 1F))
+                    {
+                        e.Graphics.FillPath(brush, gp);
+                        e.Graphics.DrawPath(pen, gp);
+                    }
                 }
             }
 
@@ -92,7 +107,7 @@ namespace ONKOS.UI
                 {
                     using (var brush = new SolidBrush(_palette.SurfaceBg))
                     {
-                        e.Graphics.FillRectangle(brush, e.Item.ContentRectangle.X, 0, e.Item.Width, e.Item.Height);
+                        e.Graphics.FillRectangle(brush, 0, 0, e.Item.Width, e.Item.Height);
                     }
                 }
             }
@@ -120,6 +135,10 @@ namespace ONKOS.UI
 
             protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
             {
+                using (var bgBrush = new SolidBrush(_palette.SurfaceBg))
+                {
+                    e.Graphics.FillRectangle(bgBrush, 0, 0, e.Item.Width, e.Item.Height);
+                }
                 int y = e.Item.Height / 2;
                 using (var pen = new Pen(_palette.BorderSoft, 1F))
                 {
@@ -200,6 +219,9 @@ namespace ONKOS.UI
 
         // Estado 2A: Paso 1 - Archivos y carpetas (vista amplia sin cortes)
         private readonly Panel _pnlFilesStep;
+        private readonly Panel _pnlTopFilesActions;
+        private readonly Panel _pnlFilesHeader;
+        private readonly Panel _spacerFilesBtn;
         private readonly Button _btnAddMoreBar;
         private readonly Button _btnAddFolderBar;
         private readonly LinkLabel _lnkFilesViewQueue;
@@ -219,6 +241,7 @@ namespace ONKOS.UI
 
         // Estado 3: Enviando / Cola
         private readonly Panel _pnlSendingState;
+        private readonly Panel _pnlSendingHeader;
         private readonly Label _lblSendSummary;
         private readonly LinkLabel _lnkEditBatch;
         private readonly Label _lblSendingProgressTitle;
@@ -227,6 +250,7 @@ namespace ONKOS.UI
         // Pie inferior (incluye barra de progreso abajo)
         private readonly Panel _pnlFooter;
         private readonly Panel _pnlActionProgress;
+        private readonly Panel _pnlProgTop;
         private readonly DoubleBufferedPanel _pnlProgressTrack;
         private readonly Label _lblProgressCaption;
         private readonly Label _lblProgressStats;
@@ -306,6 +330,7 @@ namespace ONKOS.UI
                 Text = UiResources.AppTitle,
                 Font = ThemeManager.SectionFont,
                 ForeColor = _palette.TextPrimary,
+                BackColor = Color.Transparent,
                 Location = new Point(60, 10),
                 AutoSize = true
             };
@@ -315,6 +340,7 @@ namespace ONKOS.UI
                 Text = BuildUserSubtitle(),
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
+                BackColor = Color.Transparent,
                 Location = new Point(60, 34),
                 AutoSize = true
             };
@@ -323,6 +349,8 @@ namespace ONKOS.UI
             {
                 ShowImageMargin = false,
                 AutoSize = true,
+                BackColor = _palette.SurfaceBg,
+                ForeColor = _palette.TextPrimary,
                 Renderer = new ModernAvatarMenuRenderer(_palette)
             };
             _avatarMenu.Items.Add("Abrir recibidos", null, (s, e) => OpenInboxFolder());
@@ -350,7 +378,7 @@ namespace ONKOS.UI
             };
             _pnlAvatarBtn.Click += (s, e) =>
             {
-                int menuW = Math.Max(175, _avatarMenu.PreferredSize.Width);
+                int menuW = Math.Max(185, _avatarMenu.PreferredSize.Width);
                 int xPos = Math.Min(0, _pnlAvatarBtn.Width - menuW);
                 _avatarMenu.Show(_pnlAvatarBtn, new Point(xPos, _pnlAvatarBtn.Height + 6));
             };
@@ -446,7 +474,7 @@ namespace ONKOS.UI
                 VisitedLinkColor = _palette.AccentStart,
                 LinkBehavior = LinkBehavior.HoverUnderline,
                 AutoSize = true,
-                BackColor = _palette.SurfaceBg
+                BackColor = Color.Transparent
             };
             _lnkChooseFolder.Click += (s, e) => PickFolderDialog();
 
@@ -459,7 +487,7 @@ namespace ONKOS.UI
                 VisitedLinkColor = _palette.AccentStart,
                 LinkBehavior = LinkBehavior.HoverUnderline,
                 AutoSize = true,
-                BackColor = _palette.SurfaceBg,
+                BackColor = Color.Transparent,
                 Visible = false
             };
             _lnkEmptyViewQueue.Click += (s, e) => EnterSendingView();
@@ -469,7 +497,7 @@ namespace ONKOS.UI
             _pnlDropZone.Resize += (s, e) => LayoutDropZoneControls();
             _pnlEmptyState.Controls.Add(_pnlDropZone);
 
-            // Estado 2A: Paso 1 - Archivos y carpetas (pantalla completa sin cortes)
+            // Estado 2A: Paso 1 - Archivos y carpetas
             _pnlFilesStep = new Panel
             {
                 Dock = DockStyle.Fill,
@@ -478,7 +506,7 @@ namespace ONKOS.UI
                 Visible = false
             };
 
-            var pnlTopFilesActions = new Panel
+            _pnlTopFilesActions = new Panel
             {
                 Dock = DockStyle.Top,
                 Height = 36,
@@ -513,6 +541,7 @@ namespace ONKOS.UI
                 ActiveLinkColor = _palette.AccentEnd,
                 VisitedLinkColor = _palette.AccentStart,
                 LinkBehavior = LinkBehavior.HoverUnderline,
+                BackColor = Color.Transparent,
                 Dock = DockStyle.Right,
                 Padding = new Padding(8, 10, 4, 0),
                 AutoSize = true,
@@ -520,18 +549,19 @@ namespace ONKOS.UI
             };
             _lnkFilesViewQueue.Click += (s, e) => EnterSendingView();
 
-            var spacerFilesBtn = new Panel { Dock = DockStyle.Right, Width = 6, BackColor = _palette.WindowBg };
-            pnlTopFilesActions.Controls.Add(_btnAddMoreBar);
-            pnlTopFilesActions.Controls.Add(_lnkFilesViewQueue);
-            pnlTopFilesActions.Controls.Add(spacerFilesBtn);
-            pnlTopFilesActions.Controls.Add(_btnAddFolderBar);
+            _spacerFilesBtn = new Panel { Dock = DockStyle.Right, Width = 6, BackColor = _palette.WindowBg };
+            _pnlTopFilesActions.Controls.Add(_btnAddMoreBar);
+            _pnlTopFilesActions.Controls.Add(_lnkFilesViewQueue);
+            _pnlTopFilesActions.Controls.Add(_spacerFilesBtn);
+            _pnlTopFilesActions.Controls.Add(_btnAddFolderBar);
 
-            var pnlFilesHeader = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 8, 0, 2), BackColor = _palette.WindowBg };
+            _pnlFilesHeader = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 8, 0, 2), BackColor = _palette.WindowBg };
             var lblForSend = new Label
             {
                 Text = "Archivos y carpetas seleccionados",
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
+                BackColor = Color.Transparent,
                 Dock = DockStyle.Left,
                 AutoSize = true
             };
@@ -540,10 +570,11 @@ namespace ONKOS.UI
                 Text = string.Empty,
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
+                BackColor = Color.Transparent,
                 Dock = DockStyle.Right,
                 AutoSize = true
             };
-            pnlFilesHeader.Controls.AddRange(new Control[] { lblForSend, _lblFilesSummary });
+            _pnlFilesHeader.Controls.AddRange(new Control[] { lblForSend, _lblFilesSummary });
 
             _scrollFiles = new ModernScrollContainer
             {
@@ -553,8 +584,8 @@ namespace ONKOS.UI
             _scrollFiles.Resize += (s, e) => RebuildFileCards();
 
             _pnlFilesStep.Controls.Add(_scrollFiles);
-            _pnlFilesStep.Controls.Add(pnlFilesHeader);
-            _pnlFilesStep.Controls.Add(pnlTopFilesActions);
+            _pnlFilesStep.Controls.Add(_pnlFilesHeader);
+            _pnlFilesStep.Controls.Add(_pnlTopFilesActions);
 
             // Estado 2B: Paso 2 - Destinatarios ("Enviar a")
             _pnlRecipientsStep = new Panel
@@ -591,7 +622,7 @@ namespace ONKOS.UI
                 Text = string.Empty,
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextPrimary,
-                BackColor = _palette.ElevatedSurfaceBg,
+                BackColor = Color.Transparent,
                 Dock = DockStyle.Left,
                 AutoSize = true
             };
@@ -600,7 +631,7 @@ namespace ONKOS.UI
             {
                 Text = "← Cambiar archivos",
                 Font = ThemeManager.SecondaryFont,
-                BackColor = _palette.ElevatedSurfaceBg,
+                BackColor = Color.Transparent,
                 LinkColor = _palette.AccentStart,
                 ActiveLinkColor = _palette.AccentEnd,
                 VisitedLinkColor = _palette.AccentStart,
@@ -620,10 +651,10 @@ namespace ONKOS.UI
                 Text = "Enviar a",
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
+                BackColor = Color.Transparent,
                 Dock = DockStyle.Top,
                 Height = 24,
-                Padding = new Padding(0, 8, 0, 0),
-                BackColor = _palette.WindowBg
+                Padding = new Padding(0, 8, 0, 0)
             };
 
             var pnlSearchWrap = new Panel
@@ -753,7 +784,7 @@ namespace ONKOS.UI
                 Text = string.Empty,
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextPrimary,
-                BackColor = _palette.ElevatedSurfaceBg,
+                BackColor = Color.Transparent,
                 Dock = DockStyle.Left,
                 AutoSize = true
             };
@@ -761,7 +792,7 @@ namespace ONKOS.UI
             {
                 Text = "Nuevo envío",
                 Font = ThemeManager.SecondaryFont,
-                BackColor = _palette.ElevatedSurfaceBg,
+                BackColor = Color.Transparent,
                 LinkColor = _palette.AccentStart,
                 ActiveLinkColor = _palette.AccentEnd,
                 VisitedLinkColor = _palette.AccentStart,
@@ -772,12 +803,13 @@ namespace ONKOS.UI
             _lnkEditBatch.Click += (s, e) => ExitSendingViewToNewSend();
             pnlBatchBanner.Controls.AddRange(new Control[] { _lblSendSummary, _lnkEditBatch });
 
-            var pnlSendingHeader = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 8, 0, 0), BackColor = _palette.WindowBg };
+            _pnlSendingHeader = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 8, 0, 0), BackColor = _palette.WindowBg };
             var lblSendingLabel = new Label
             {
                 Text = "Cola de envío",
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
+                BackColor = Color.Transparent,
                 Dock = DockStyle.Left,
                 AutoSize = true
             };
@@ -786,10 +818,11 @@ namespace ONKOS.UI
                 Text = string.Empty,
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
+                BackColor = Color.Transparent,
                 Dock = DockStyle.Right,
                 AutoSize = true
             };
-            pnlSendingHeader.Controls.AddRange(new Control[] { lblSendingLabel, _lblSendingProgressTitle });
+            _pnlSendingHeader.Controls.AddRange(new Control[] { lblSendingLabel, _lblSendingProgressTitle });
 
             _scrollQueue = new ModernScrollContainer
             {
@@ -799,7 +832,7 @@ namespace ONKOS.UI
             _scrollQueue.Resize += (s, e) => SyncQueueCards(forceRebuild: true);
 
             _pnlSendingState.Controls.Add(_scrollQueue);
-            _pnlSendingState.Controls.Add(pnlSendingHeader);
+            _pnlSendingState.Controls.Add(_pnlSendingHeader);
             _pnlSendingState.Controls.Add(pnlBatchBanner);
 
             // Pie inferior con barra de progreso en la parte inferior
@@ -819,7 +852,7 @@ namespace ONKOS.UI
                 Padding = new Padding(0, 0, 0, 4)
             };
 
-            var pnlProgTop = new Panel
+            _pnlProgTop = new Panel
             {
                 Dock = DockStyle.Top,
                 Height = 16,
@@ -831,6 +864,7 @@ namespace ONKOS.UI
                 Text = "Listo",
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
+                BackColor = Color.Transparent,
                 Dock = DockStyle.Left,
                 AutoSize = true
             };
@@ -840,10 +874,11 @@ namespace ONKOS.UI
                 Text = "0%",
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.AccentStart,
+                BackColor = Color.Transparent,
                 Dock = DockStyle.Right,
                 AutoSize = true
             };
-            pnlProgTop.Controls.AddRange(new Control[] { _lblProgressCaption, _lblProgressStats });
+            _pnlProgTop.Controls.AddRange(new Control[] { _lblProgressCaption, _lblProgressStats });
 
             _pnlProgressTrack = new DoubleBufferedPanel
             {
@@ -854,7 +889,7 @@ namespace ONKOS.UI
             _pnlProgressTrack.Paint += OnProgressTrackPaint;
 
             _pnlActionProgress.Controls.Add(_pnlProgressTrack);
-            _pnlActionProgress.Controls.Add(pnlProgTop);
+            _pnlActionProgress.Controls.Add(_pnlProgTop);
 
             _pnlFooterControlsRow = new Panel
             {
@@ -886,7 +921,7 @@ namespace ONKOS.UI
                 Text = "Servicio activo",
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
-                BackColor = _palette.WindowBg,
+                BackColor = Color.Transparent,
                 Location = new Point(36, 16),
                 AutoSize = true
             };
@@ -930,6 +965,8 @@ namespace ONKOS.UI
             _trayMenu = new ContextMenuStrip
             {
                 ShowImageMargin = false,
+                BackColor = _palette.SurfaceBg,
+                ForeColor = _palette.TextPrimary,
                 Renderer = new ModernAvatarMenuRenderer(_palette)
             };
             _trayMenu.Items.Add("Abrir " + UiResources.AppTitle, null, (s, e) => BringToFrontFromSecondInstance());
@@ -1865,6 +1902,8 @@ namespace ONKOS.UI
             {
                 int idx = i;
                 string path = _selectedPaths[idx];
+                bool isHovered = (_hoveredFileIndex == idx);
+                Color fillCol = isHovered ? _palette.ElevatedSurfaceBg : _palette.SurfaceBg;
 
                 var card = new DoubleBufferedPanel
                 {
@@ -1875,18 +1914,31 @@ namespace ONKOS.UI
                     Cursor = Cursors.Default
                 };
 
-                var btnRemove = new Button
+                var btnRemove = new DoubleBufferedPanel
                 {
-                    Text = string.Empty,
                     Size = new Size(28, 28),
                     Location = new Point(card.Width - 36, 14),
-                    Visible = (_hoveredFileIndex == idx),
+                    Visible = isHovered,
+                    BackColor = fillCol,
+                    Cursor = Cursors.Hand,
                     TabStop = true
                 };
-                ThemeManager.ConfigureSmoothButton(btnRemove, _palette, ButtonVariant.Secondary, 14);
                 btnRemove.Paint += (s, e) =>
                 {
-                    LineIcons.DrawIcon(e.Graphics, LineIconKind.Close, new Rectangle(7, 7, 14, 14), _palette.TextPrimary, 1.6F);
+                    bool curRowHover = (_hoveredFileIndex == idx);
+                    Color curCardFill = curRowHover ? _palette.ElevatedSurfaceBg : _palette.SurfaceBg;
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var b = new SolidBrush(curCardFill))
+                        e.Graphics.FillRectangle(b, btnRemove.ClientRectangle);
+
+                    if (curRowHover)
+                    {
+                        var circle = new RectangleF(2F, 2F, 24F, 24F);
+                        using (var hoverCircleBrush = new SolidBrush(_palette.HoverSurfaceBg))
+                            e.Graphics.FillEllipse(hoverCircleBrush, circle);
+                    }
+
+                    LineIcons.DrawIcon(e.Graphics, LineIconKind.Close, new Rectangle(7, 7, 14, 14), _palette.TextPrimary, 1.7F);
                 };
                 btnRemove.Click += (s, e) => RemovePathAt(idx);
                 card.Controls.Add(btnRemove);
@@ -1898,6 +1950,7 @@ namespace ONKOS.UI
                         return;
                     _hoveredFileIndex = targetIdx;
                     btnRemove.Visible = hovered;
+                    btnRemove.Invalidate();
                     card.Invalidate();
                 };
 
@@ -1912,16 +1965,16 @@ namespace ONKOS.UI
 
                 card.Paint += (s, e) =>
                 {
-                    bool isHovered = (_hoveredFileIndex == idx);
+                    bool rowHov = (_hoveredFileIndex == idx);
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                     using (var winBrush = new SolidBrush(_palette.WindowBg))
                         e.Graphics.FillRectangle(winBrush, card.ClientRectangle);
 
-                    Color fillCol = isHovered ? _palette.ElevatedSurfaceBg : _palette.SurfaceBg;
+                    Color currentFill = rowHov ? _palette.ElevatedSurfaceBg : _palette.SurfaceBg;
                     var r = new RectangleF(0.5F, 0.5F, card.Width - 1F, card.Height - 1F);
                     using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
-                    using (var b = new SolidBrush(fillCol))
-                    using (var p = new Pen(isHovered ? _palette.AccentStart : _palette.BorderSoft, 1F))
+                    using (var b = new SolidBrush(currentFill))
+                    using (var p = new Pen(rowHov ? _palette.AccentStart : _palette.BorderSoft, 1F))
                     {
                         e.Graphics.FillPath(b, gp);
                         e.Graphics.DrawPath(p, gp);
@@ -2411,7 +2464,7 @@ namespace ONKOS.UI
                     {
                         Text = showTechDetail ? "ocultar detalle" : "ver detalle técnico",
                         Font = ThemeManager.SecondaryFont,
-                        BackColor = cardFillBg,
+                        BackColor = Color.Transparent,
                         LinkColor = _palette.AccentStart,
                         ActiveLinkColor = _palette.AccentEnd,
                         VisitedLinkColor = _palette.AccentStart,
@@ -2658,79 +2711,94 @@ namespace ONKOS.UI
             using (var ofd = new OpenFileDialog
             {
                 Multiselect = true,
-                Title = "Seleccionar archivos o carpetas",
-                ValidateNames = false,
-                CheckFileExists = false,
-                CheckPathExists = true,
-                FileName = "Carpeta.Seleccion"
+                Title = "Seleccionar archivos",
+                CheckFileExists = true,
+                CheckPathExists = true
             })
             {
                 if (ofd.ShowDialog(this) == DialogResult.OK && ofd.FileNames != null && ofd.FileNames.Length > 0)
-                {
-                    var picked = new List<string>();
-                    foreach (string raw in ofd.FileNames)
-                    {
-                        if (string.IsNullOrWhiteSpace(raw))
-                            continue;
-                        if (File.Exists(raw) || Directory.Exists(raw))
-                        {
-                            picked.Add(raw);
-                            continue;
-                        }
-                        string parent = Path.GetDirectoryName(raw);
-                        if (!string.IsNullOrWhiteSpace(parent) && Directory.Exists(parent))
-                            picked.Add(parent);
-                    }
-                    if (picked.Count > 0)
-                        RunFireAndForget(AddPathsAsync(picked.Distinct(StringComparer.OrdinalIgnoreCase)), "AddPathsAsync(MultiPick)");
-                }
+                    RunFireAndForget(AddPathsAsync(ofd.FileNames), "AddPathsAsync(OpenFileDialog)");
             }
         }
 
         private void PickFolderDialog()
         {
-            using (var ofd = new OpenFileDialog
+            List<string> multiFolders = ShowNativeMultiFolderDialog(Handle, "Seleccionar una o varias carpetas");
+            if (multiFolders != null && multiFolders.Count > 0)
             {
-                Multiselect = true,
-                Title = "Seleccionar una o varias carpetas",
-                ValidateNames = false,
-                CheckFileExists = false,
-                CheckPathExists = true,
-                FileName = "Seleccionar.Carpeta"
-            })
-            {
-                if (ofd.ShowDialog(this) == DialogResult.OK && ofd.FileNames != null && ofd.FileNames.Length > 0)
-                {
-                    var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (string raw in ofd.FileNames)
-                    {
-                        if (string.IsNullOrWhiteSpace(raw))
-                            continue;
-                        if (Directory.Exists(raw))
-                        {
-                            folders.Add(raw);
-                        }
-                        else
-                        {
-                            string dir = Path.GetDirectoryName(raw);
-                            if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
-                                folders.Add(dir);
-                        }
-                    }
-
-                    if (folders.Count > 0)
-                    {
-                        RunFireAndForget(AddPathsAsync(folders), "AddPathsAsync(MultipleFolders)");
-                        return;
-                    }
-                }
+                RunFireAndForget(AddPathsAsync(multiFolders), "AddPathsAsync(NativeMultiFolders)");
+                return;
             }
 
-            using (var fbd = new FolderBrowserDialog { Description = UiResources.AppTitle })
+            using (var fbd = new FolderBrowserDialog { Description = "Seleccionar carpeta" })
             {
                 if (fbd.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(fbd.SelectedPath))
                     RunFireAndForget(AddPathsAsync(new[] { fbd.SelectedPath }), "AddPathsAsync(FolderBrowserDialog)");
             }
+        }
+
+        private static List<string> ShowNativeMultiFolderDialog(IntPtr owner, string title)
+        {
+            var selected = new List<string>();
+            IFileOpenDialog dialog = null;
+            IShellItemArray items = null;
+
+            try
+            {
+                dialog = (IFileOpenDialog)new FileOpenDialogCoClass();
+                dialog.SetTitle(title ?? "Seleccionar carpetas");
+
+                FOS options;
+                dialog.GetOptions(out options);
+                options |= FOS.FOS_PICKFOLDERS | FOS.FOS_ALLOWMULTISELECT | FOS.FOS_FORCEFILESYSTEM | FOS.FOS_PATHMUSTEXIST;
+                dialog.SetOptions(options);
+
+                int hr = dialog.Show(owner);
+                if (hr != 0)
+                    return selected;
+
+                dialog.GetResults(out items);
+                if (items == null)
+                    return selected;
+
+                uint count = 0;
+                items.GetCount(out count);
+                for (uint i = 0; i < count; i++)
+                {
+                    IShellItem item;
+                    if (items.GetItemAt(i, out item) == 0 && item != null)
+                    {
+                        try
+                        {
+                            IntPtr pszPath;
+                            if (item.GetDisplayName(SIGDN.SIGDN_FILESYSPATH, out pszPath) == 0 && pszPath != IntPtr.Zero)
+                            {
+                                string path = Marshal.PtrToStringAuto(pszPath);
+                                Marshal.FreeCoTaskMem(pszPath);
+                                if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
+                                    selected.Add(path);
+                            }
+                        }
+                        finally
+                        {
+                            Marshal.ReleaseComObject(item);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                if (items != null)
+                    Marshal.ReleaseComObject(items);
+                if (dialog != null)
+                    Marshal.ReleaseComObject(dialog);
+            }
+
+            return selected;
         }
 
         private async Task AddPathsAsync(IEnumerable<string> paths)
@@ -3002,27 +3070,42 @@ namespace ONKOS.UI
             _pnlBellBtn.BackColor = _palette.WindowBg;
             _pnlAvatarBtn.BackColor = _palette.WindowBg;
             if (_avatarMenu != null)
+            {
+                _avatarMenu.BackColor = _palette.SurfaceBg;
+                _avatarMenu.ForeColor = _palette.TextPrimary;
                 _avatarMenu.Renderer = new ModernAvatarMenuRenderer(_palette);
+            }
             if (_trayMenu != null)
+            {
+                _trayMenu.BackColor = _palette.SurfaceBg;
+                _trayMenu.ForeColor = _palette.TextPrimary;
                 _trayMenu.Renderer = new ModernAvatarMenuRenderer(_palette);
+            }
             _pnlActionProgress.BackColor = _palette.WindowBg;
+            _pnlProgTop.BackColor = _palette.WindowBg;
             _pnlProgressTrack.BackColor = _palette.WindowBg;
+            _lblProgressCaption.BackColor = Color.Transparent;
             _lblProgressCaption.ForeColor = _palette.TextSecondary;
+            _lblProgressStats.BackColor = Color.Transparent;
             _lblProgressStats.ForeColor = _palette.AccentStart;
             _pnlEmptyState.BackColor = _palette.WindowBg;
             _pnlDropZone.BackColor = _palette.WindowBg;
-            _lnkChooseFolder.BackColor = _palette.SurfaceBg;
+            _lnkChooseFolder.BackColor = Color.Transparent;
             _lnkChooseFolder.LinkColor = _palette.AccentStart;
-            _lnkEmptyViewQueue.BackColor = _palette.SurfaceBg;
+            _lnkEmptyViewQueue.BackColor = Color.Transparent;
             _lnkEmptyViewQueue.LinkColor = _palette.AccentStart;
             _pnlFilesStep.BackColor = _palette.WindowBg;
+            _pnlTopFilesActions.BackColor = _palette.WindowBg;
+            _pnlFilesHeader.BackColor = _palette.WindowBg;
+            _spacerFilesBtn.BackColor = _palette.WindowBg;
+            _lnkFilesViewQueue.BackColor = Color.Transparent;
             _lnkFilesViewQueue.LinkColor = _palette.AccentStart;
             _scrollFiles.BackColor = _palette.WindowBg;
             _pnlRecipientsStep.BackColor = _palette.WindowBg;
             _pnlBatchPill.BackColor = _palette.WindowBg;
-            _lblBatchSummary.BackColor = _palette.ElevatedSurfaceBg;
+            _lblBatchSummary.BackColor = Color.Transparent;
             _lblBatchSummary.ForeColor = _palette.TextPrimary;
-            _lnkBackToFiles.BackColor = _palette.ElevatedSurfaceBg;
+            _lnkBackToFiles.BackColor = Color.Transparent;
             _lnkBackToFiles.LinkColor = _palette.AccentStart;
             _pnlAreaChips.BackColor = _palette.WindowBg;
             _scrollPeers.BackColor = _palette.WindowBg;
@@ -3032,15 +3115,22 @@ namespace ONKOS.UI
             _lblSearchPlaceholder.BackColor = _palette.SurfaceBg;
             _lblSearchPlaceholder.ForeColor = _palette.TextSecondary;
             _pnlSendingState.BackColor = _palette.WindowBg;
+            _pnlSendingHeader.BackColor = _palette.WindowBg;
             _scrollQueue.BackColor = _palette.WindowBg;
+            _lblSendSummary.BackColor = Color.Transparent;
+            _lnkEditBatch.BackColor = Color.Transparent;
             _lnkEditBatch.LinkColor = _palette.AccentStart;
             _pnlFooter.BackColor = _palette.WindowBg;
             _pnlFooterControlsRow.BackColor = _palette.WindowBg;
             _pnlLockBadge.BackColor = _palette.WindowBg;
             _pnlServiceDot.BackColor = _palette.WindowBg;
+            _lblUserName.BackColor = Color.Transparent;
             _lblUserName.ForeColor = _palette.TextPrimary;
+            _lblUserArea.BackColor = Color.Transparent;
             _lblUserArea.ForeColor = _palette.TextSecondary;
+            _lblFilesSummary.BackColor = Color.Transparent;
             _lblFilesSummary.ForeColor = _palette.TextSecondary;
+            _lblServiceStatus.BackColor = Color.Transparent;
             _lblServiceStatus.ForeColor = _palette.TextSecondary;
 
             ThemeManager.ConfigureSmoothButton(_btnAddMoreBar, _palette, ButtonVariant.Secondary, 10);
@@ -3125,5 +3215,131 @@ namespace ONKOS.UI
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool DestroyIcon(IntPtr hIcon);
+
+        [Flags]
+        private enum FOS : uint
+        {
+            FOS_OVERWRITEPROMPT = 0x00000002,
+            FOS_STRICTFILETYPES = 0x00000004,
+            FOS_NOCHANGEDIR = 0x00000008,
+            FOS_PICKFOLDERS = 0x00000020,
+            FOS_FORCEFILESYSTEM = 0x00000040,
+            FOS_ALLNONSTORAGEITEMS = 0x00000080,
+            FOS_NOVALIDATE = 0x00000100,
+            FOS_ALLOWMULTISELECT = 0x00000200,
+            FOS_PATHMUSTEXIST = 0x00000800,
+            FOS_FILEMUSTEXIST = 0x00001000,
+            FOS_CREATEPROMPT = 0x00002000,
+            FOS_SHAREAWARE = 0x00004000,
+            FOS_NOREADONLYRETURN = 0x00008000,
+            FOS_NOTESTFILECREATE = 0x00010000,
+            FOS_HIDEMRUPLACES = 0x00020000,
+            FOS_HIDEPINNEDPLACES = 0x00040000,
+            FOS_NODEREFERENCELINKS = 0x00100000,
+            FOS_OKBUTTONNEEDSINTERACTION = 0x00200000,
+            FOS_DONTADDTORECENT = 0x02000000,
+            FOS_FORCESHOWHIDDEN = 0x10000000
+        }
+
+        private enum SIGDN : uint
+        {
+            SIGDN_NORMALDISPLAY = 0x00000000,
+            SIGDN_FILESYSPATH = 0x80058000
+        }
+
+        [ComImport]
+        [Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")]
+        private class FileOpenDialogCoClass
+        {
+        }
+
+        [ComImport]
+        [Guid("42f85136-db7e-439c-85f1-e4075d135fc8")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IFileDialog
+        {
+            [PreserveSig] int Show([In] IntPtr hwndOwner);
+            void SetFileTypes([In] uint cFileTypes, [In] IntPtr rgFilterSpec);
+            void SetFileTypeIndex([In] uint iFileType);
+            void GetFileTypeIndex(out uint piFileType);
+            void Advise([In] IntPtr pfde, out uint pdwCookie);
+            void Unadvise([In] uint dwCookie);
+            void SetOptions([In] FOS fos);
+            void GetOptions(out FOS pfos);
+            void SetDefaultFolder([In] IShellItem psi);
+            void SetFolder([In] IShellItem psi);
+            void GetFolder(out IShellItem ppsi);
+            void GetCurrentSelection(out IShellItem ppsi);
+            void SetFileName([In, MarshalAs(UnmanagedType.LPWStr)] string pszName);
+            void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string pszName);
+            void SetTitle([In, MarshalAs(UnmanagedType.LPWStr)] string pszTitle);
+            void SetOkButtonLabel([In, MarshalAs(UnmanagedType.LPWStr)] string pszText);
+            void SetFileNameLabel([In, MarshalAs(UnmanagedType.LPWStr)] string pszLabel);
+            void GetResult(out IShellItem ppsi);
+            void AddPlace([In] IShellItem psi, int fdcp);
+            void SetDefaultExtension([In, MarshalAs(UnmanagedType.LPWStr)] string pszDefaultExtension);
+            void Close([MarshalAs(UnmanagedType.Error)] int hr);
+            void SetClientGuid([In] ref Guid guid);
+            void ClearClientKeys();
+            void SetFilter([In] IntPtr pFilter);
+        }
+
+        [ComImport]
+        [Guid("d57c7288-d4ad-4768-be02-9d969532d960")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IFileOpenDialog : IFileDialog
+        {
+            new int Show([In] IntPtr hwndOwner);
+            new void SetFileTypes([In] uint cFileTypes, [In] IntPtr rgFilterSpec);
+            new void SetFileTypeIndex([In] uint iFileType);
+            new void GetFileTypeIndex(out uint piFileType);
+            new void Advise([In] IntPtr pfde, out uint pdwCookie);
+            new void Unadvise([In] uint dwCookie);
+            new void SetOptions([In] FOS fos);
+            new void GetOptions(out FOS pfos);
+            new void SetDefaultFolder([In] IShellItem psi);
+            new void SetFolder([In] IShellItem psi);
+            new void GetFolder(out IShellItem ppsi);
+            new void GetCurrentSelection(out IShellItem ppsi);
+            new void SetFileName([In, MarshalAs(UnmanagedType.LPWStr)] string pszName);
+            new void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string pszName);
+            new void SetTitle([In, MarshalAs(UnmanagedType.LPWStr)] string pszTitle);
+            new void SetOkButtonLabel([In, MarshalAs(UnmanagedType.LPWStr)] string pszText);
+            new void SetFileNameLabel([In, MarshalAs(UnmanagedType.LPWStr)] string pszLabel);
+            new void GetResult(out IShellItem ppsi);
+            new void AddPlace([In] IShellItem psi, int fdcp);
+            new void SetDefaultExtension([In, MarshalAs(UnmanagedType.LPWStr)] string pszDefaultExtension);
+            new void Close([MarshalAs(UnmanagedType.Error)] int hr);
+            new void SetClientGuid([In] ref Guid guid);
+            new void ClearClientKeys();
+            new void SetFilter([In] IntPtr pFilter);
+            void GetResults(out IShellItemArray ppenum);
+            void GetSelectedItems(out IShellItemArray ppsai);
+        }
+
+        [ComImport]
+        [Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItem
+        {
+            void BindToHandler([In] IntPtr pbc, [In] ref Guid bhid, [In] ref Guid riid, out IntPtr ppv);
+            void GetParent(out IShellItem ppsi);
+            void GetDisplayName([In] SIGDN sigdnName, out IntPtr ppszName);
+            void GetAttributes([In] uint sfgaoMask, out uint psfgaoAttribs);
+            void Compare([In] IShellItem psi, [In] uint hint, out int piOrder);
+        }
+
+        [ComImport]
+        [Guid("b63ea76d-1f85-456f-a19c-48159efa858b")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItemArray
+        {
+            void BindToHandler([In] IntPtr pbc, [In] ref Guid rbhid, [In] ref Guid riid, out IntPtr ppvOut);
+            void GetParent(out IShellItem ppsi);
+            void GetAttributes([In] int AttribFlags, [In] uint sfgaoMask, out uint psfgaoAttribs);
+            void GetCount(out uint pdwNumItems);
+            void GetItemAt([In] uint dwIndex, out IShellItem ppsi);
+            void EnumItems([out] IntPtr ppenumShellItems);
+        }
     }
 }
