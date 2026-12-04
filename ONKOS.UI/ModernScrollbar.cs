@@ -35,7 +35,7 @@ namespace ONKOS.UI
             _track = new VScrollBarTrack
             {
                 Dock = DockStyle.Right,
-                Width = 10,
+                Width = 14,
                 Visible = false
             };
 
@@ -148,7 +148,7 @@ namespace ONKOS.UI
                 int maxOffset = Math.Max(1, _contentHeight - _viewHeight);
                 float scrollRatio = Math.Min(1F, (float)_scrollOffset / maxOffset);
                 float y = 3F + (trackH - thumbH) * scrollRatio;
-                float w = _hovered || _dragging ? 6F : 4F;
+                float w = _hovered || _dragging ? 8F : 6F;
                 float x = (Width - w) / 2F;
                 return new RectangleF(x, y, w, thumbH);
             }
@@ -229,10 +229,17 @@ namespace ONKOS.UI
                 if (_contentHeight <= _viewHeight)
                     return;
 
+                using (var rail = new SolidBrush(Color.FromArgb(18, p.TextSecondary)))
+                {
+                    RectangleF railRect = new RectangleF((Width - 2F) / 2F, 5F, 2F, Math.Max(1, Height - 10));
+                    using (GraphicsPath railPath = ThemeManager.CreateRoundedRectangle(railRect, 1F))
+                        e.Graphics.FillPath(rail, railPath);
+                }
+
                 RectangleF thumb = GetThumbRect();
                 Color thumbColor = (_hovered || _dragging)
                     ? p.AccentStart
-                    : Color.FromArgb(145, p.TextSecondary);
+                    : Color.FromArgb(190, p.TextSecondary);
 
                 using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(thumb, thumb.Width / 2F))
                 using (var brush = new SolidBrush(thumbColor))

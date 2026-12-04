@@ -66,6 +66,7 @@
     <Compile Include="ManualPeerDialog.cs" />
     <Compile Include="ModernAlertDialog.cs" />
     <Compile Include="ModernScrollbar.cs" />
+    <Compile Include="ModernSearchBox.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="SettingsForm.cs" />
     <Compile Include="ThemeManager.cs" />

@@ -15,8 +15,9 @@ namespace ONKOS.UI
     {
         private readonly ThemePalette _palette;
         private readonly FlowLayoutPanel _pnlTabs;
-        private readonly TextBox _txtSearch;
+        private readonly ModernSearchBox _txtSearch;
         private readonly FlowLayoutPanel _pnlCards;
+        private readonly ModernScrollContainer _scrollCards;
         private readonly ContextMenuStrip _moreMenu;
         private readonly Timer _fadeTimer;
         private List<TransferHistoryEntry> _cachedHistory = new List<TransferHistoryEntry>();
@@ -87,34 +88,53 @@ namespace ONKOS.UI
                 BackColor = _palette.WindowBg
             };
 
-            _txtSearch = new TextBox
+            _txtSearch = new ModernSearchBox(_palette)
             {
                 Dock = DockStyle.Fill,
-                BackColor = _palette.SurfaceBg,
-                ForeColor = _palette.TextPrimary,
-                BorderStyle = BorderStyle.FixedSingle,
-                TabStop = true
+                PlaceholderText = "Buscar actividad, equipo, IP o detalle...",
+                Margin = new Padding(0)
             };
             var searchWrap = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 40,
-                Padding = new Padding(16, 4, 16, 6),
+                Height = 48,
+                Padding = new Padding(16, 5, 16, 7),
                 BackColor = _palette.WindowBg
             };
             searchWrap.Controls.Add(_txtSearch);
             _txtSearch.TextChanged += (s, e) => RebuildCards();
 
-            _pnlCards = new FlowLayoutPanel
+            _scrollCards = new ModernScrollContainer
             {
                 Dock = DockStyle.Fill,
+                BackColor = _palette.WindowBg,
+                Padding = new Padding(0)
+            };
+            _pnlCards = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 FlowDirection = FlowDirection.TopDown,
                 WrapContents = false,
-                AutoScroll = true,
                 Padding = new Padding(16, 6, 16, 16),
-                BackColor = _palette.WindowBg
+                BackColor = _palette.WindowBg,
+                Margin = new Padding(0)
             };
-            _pnlCards.Resize += (s, e) => RebuildCards();
+            _scrollCards.ContentPanel.Controls.Add(_pnlCards);
+            _scrollCards.Resize += (s, e) =>
+            {
+                _pnlCards.Width = _scrollCards.ContentPanel.ClientSize.Width;
+                _scrollCards.SyncLayout();
+            };
+            _pnlCards.SizeChanged += (s, e) =>
+            {
+                if (_scrollCards.IsHandleCreated)
+                {
+                    _scrollCards.ContentPanel.Height = Math.Max(_scrollCards.ClientSize.Height, _pnlCards.Height);
+                    _scrollCards.SyncLayout();
+                }
+            };
 
             _fadeTimer = new Timer { Interval = 18 };
             _fadeTimer.Tick += (s, e) =>
@@ -128,7 +148,7 @@ namespace ONKOS.UI
                 Opacity = Math.Min(1.0, Opacity + 0.16);
             };
 
-            Controls.AddRange(new Control[] { _pnlCards, searchWrap, _pnlTabs, topBar });
+            Controls.AddRange(new Control[] { _scrollCards, searchWrap, _pnlTabs, topBar });
             Load += (s, e) =>
             {
                 TransferHistoryStore.MarkReceivedAsSeen();
@@ -183,6 +203,7 @@ namespace ONKOS.UI
 
             _pnlCards.SuspendLayout();
             _pnlCards.Controls.Clear();
+            _pnlCards.Width = Math.Max(1, _scrollCards.ContentPanel.ClientSize.Width);
 
             string query = (_txtSearch.Text ?? string.Empty).Trim();
             int w = Math.Max(260, _pnlCards.ClientSize.Width - 40);
@@ -190,7 +211,8 @@ namespace ONKOS.UI
             if (string.Equals(_currentTab, "Equipos", StringComparison.OrdinalIgnoreCase))
             {
                 BuildPeerAuthorizationCards(query, w);
-                _pnlCards.ResumeLayout();
+                _pnlCards.ResumeLayout(true);
+                UpdateActivityScroll();
                 return;
             }
 
@@ -308,7 +330,19 @@ namespace ONKOS.UI
                 }
             }
 
-            _pnlCards.ResumeLayout();
+            _pnlCards.ResumeLayout(true);
+            UpdateActivityScroll();
+        }
+
+        private void UpdateActivityScroll()
+        {
+            if (_scrollCards == null || _scrollCards.IsDisposed)
+                return;
+
+            _pnlCards.Width = Math.Max(1, _scrollCards.ContentPanel.ClientSize.Width);
+            _scrollCards.ContentPanel.Height = Math.Max(_scrollCards.ClientSize.Height, _pnlCards.Height);
+            _scrollCards.AttachWheelRecursive(_pnlCards);
+            _scrollCards.SyncLayout();
         }
 
         private void BuildPeerAuthorizationCards(string query, int width)
