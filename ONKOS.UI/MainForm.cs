@@ -539,7 +539,7 @@ namespace ONKOS.UI
 
             _btnAddMoreBar = new Button
             {
-                Text = "+ Agregar contenido",
+                Text = "Agregar contenido",
                 Dock = DockStyle.Fill,
                 Height = 36,
                 TabStop = true,
