@@ -188,6 +188,8 @@ namespace ONKOS.UI
         private bool _isSendingMode;
         private bool _isRecipientStep;
         private bool _isLoadingFiles;
+        private bool _isResettingProgress;
+        private bool _batchAlreadyReset;
         private int _actionProgressPct;
         private string _actionProgressEta = string.Empty;
         private string _actionProgressLabel = string.Empty;
@@ -203,6 +205,7 @@ namespace ONKOS.UI
 
         // Cabecera
         private readonly Panel _pnlHeader;
+        private readonly Panel _pnlBackBtn;
         private readonly Panel _pnlLogoBtn;
         private readonly Panel _pnlThemeBtn;
         private readonly Panel _pnlAvatarBtn;
@@ -217,7 +220,7 @@ namespace ONKOS.UI
         private readonly LinkLabel _lnkChooseFolder;
         private readonly LinkLabel _lnkEmptyViewQueue;
 
-        // Estado 2A: Paso 1 - Archivos y carpetas (vista amplia sin cortes)
+        // Estado 2A: Paso 1 - Archivos y carpetas
         private readonly Panel _pnlFilesStep;
         private readonly Panel _pnlTopFilesActions;
         private readonly Panel _pnlFilesHeader;
@@ -304,6 +307,26 @@ namespace ONKOS.UI
                 Height = 68,
                 BackColor = _palette.WindowBg,
                 Padding = new Padding(18, 12, 18, 8)
+            };
+
+            _pnlBackBtn = new DoubleBufferedPanel
+            {
+                Size = new Size(32, 32),
+                Location = new Point(18, 17),
+                BackColor = _palette.WindowBg,
+                Cursor = Cursors.Hand,
+                TabStop = true,
+                Visible = false
+            };
+            _pnlBackBtn.Paint += OnBackButtonPaint;
+            _pnlBackBtn.Click += (s, e) => OnBackButtonClicked();
+            _pnlBackBtn.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+                {
+                    e.Handled = true;
+                    OnBackButtonClicked();
+                }
             };
 
             _pnlLogoBtn = new DoubleBufferedPanel
@@ -423,11 +446,13 @@ namespace ONKOS.UI
             _pnlThemeBtn.Click += (s, e) => ToggleLightDarkTheme();
 
             var headerTip = new ToolTip();
+            headerTip.SetToolTip(_pnlBackBtn, "Volver atrás");
             headerTip.SetToolTip(_pnlLogoBtn, "Adjuntar archivos o volver al inicio");
             headerTip.SetToolTip(_pnlThemeBtn, "Cambiar entre tema claro y oscuro");
 
             _pnlHeader.Controls.AddRange(new Control[]
             {
+                _pnlBackBtn,
                 _pnlLogoBtn,
                 _lblUserName,
                 _lblUserArea,
@@ -1015,7 +1040,6 @@ namespace ONKOS.UI
             LayoutDropZoneControls();
             UpdateActionProgressBar(0, string.Empty, "Listo");
         }
-
         private Bitmap GetNativeShellIconBitmap(string path)
         {
             if (string.IsNullOrWhiteSpace(path))
@@ -1137,6 +1161,66 @@ namespace ONKOS.UI
             }
         }
 
+        private void OnBackButtonPaint(object sender, PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var winBrush = new SolidBrush(_palette.WindowBg))
+                e.Graphics.FillRectangle(winBrush, _pnlBackBtn.ClientRectangle);
+
+            var rect = new RectangleF(1, 1, 30, 30);
+            using (var brush = new SolidBrush(_palette.ElevatedSurfaceBg))
+            using (var pen = new Pen(_pnlBackBtn.Focused ? _palette.AccentStart : _palette.BorderSoft, 1F))
+            {
+                e.Graphics.FillEllipse(brush, rect);
+                e.Graphics.DrawEllipse(pen, rect);
+            }
+
+            using (var arrowPen = new Pen(_palette.TextPrimary, 1.8F) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                e.Graphics.DrawLine(arrowPen, 20, 16, 12, 16);
+                e.Graphics.DrawLine(arrowPen, 16, 12, 12, 16);
+                e.Graphics.DrawLine(arrowPen, 16, 20, 12, 16);
+            }
+        }
+
+        private void OnBackButtonClicked()
+        {
+            if (_isSendingMode)
+            {
+                ExitSendingViewToNewSend();
+                return;
+            }
+            if (_isRecipientStep)
+            {
+                _isRecipientStep = false;
+                SyncVisualState();
+            }
+        }
+
+        private void SyncBackButtonVisibility()
+        {
+            if (_pnlBackBtn == null || _pnlLogoBtn == null || _lblUserName == null || _lblUserArea == null)
+                return;
+
+            bool showBack = _isSendingMode || _isRecipientStep;
+            _pnlBackBtn.Visible = showBack;
+            _pnlBackBtn.BackColor = _palette.WindowBg;
+
+            if (showBack)
+            {
+                _pnlLogoBtn.Location = new Point(56, 16);
+                _lblUserName.Location = new Point(98, 10);
+                _lblUserArea.Location = new Point(98, 34);
+            }
+            else
+            {
+                _pnlLogoBtn.Location = new Point(18, 16);
+                _lblUserName.Location = new Point(60, 10);
+                _lblUserArea.Location = new Point(60, 34);
+            }
+            _pnlBackBtn.Invalidate();
+        }
+
         private void OnProgressTrackPaint(object sender, PaintEventArgs e)
         {
             if (_pnlProgressTrack == null)
@@ -1206,9 +1290,21 @@ namespace ONKOS.UI
 
         private async Task CompleteAndResetProgressAsync(string finishedLabel)
         {
-            UpdateActionProgressBar(100, "0 s", finishedLabel);
-            await Task.Delay(650).ConfigureAwait(true);
-            UpdateActionProgressBar(0, string.Empty, "Listo");
+            if (_isResettingProgress || _batchAlreadyReset || IsDisposed || Disposing)
+                return;
+
+            _isResettingProgress = true;
+            try
+            {
+                UpdateActionProgressBar(100, "0 s", finishedLabel);
+                await Task.Delay(700).ConfigureAwait(true);
+                _batchAlreadyReset = true;
+                UpdateActionProgressBar(0, string.Empty, "Listo");
+            }
+            finally
+            {
+                _isResettingProgress = false;
+            }
         }
 
         private static string FormatEtaSeconds(double seconds)
@@ -1591,7 +1687,7 @@ namespace ONKOS.UI
                 SyncQueueCards(forceRebuild: false);
                 SyncSendProgressFromQueue();
             }
-            else if (!_isLoadingFiles && _actionProgressPct > 0)
+            else if (!_isLoadingFiles && !_isResettingProgress && _actionProgressPct > 0)
             {
                 UpdateActionProgressBar(0, string.Empty, "Listo");
             }
@@ -1599,6 +1695,9 @@ namespace ONKOS.UI
 
         private void SyncSendProgressFromQueue()
         {
+            if (_isResettingProgress || _batchAlreadyReset)
+                return;
+
             List<TransferJob> jobs = _queue.GetSnapshot();
             if (jobs.Count == 0)
             {
@@ -1831,6 +1930,7 @@ namespace ONKOS.UI
                 RebuildPeerCards();
             }
 
+            SyncBackButtonVisibility();
             UpdateSendPillAppearance();
         }
 
@@ -1838,6 +1938,8 @@ namespace ONKOS.UI
         {
             _isSendingMode = false;
             _isRecipientStep = false;
+            _isResettingProgress = false;
+            _batchAlreadyReset = false;
             UpdateActionProgressBar(0, string.Empty, "Listo");
             SyncVisualState();
         }
@@ -2410,15 +2512,17 @@ namespace ONKOS.UI
                         if (string.IsNullOrWhiteSpace(capturedJob.JobId))
                             return;
 
-                        if (ModernAlertDialog.ShowConfirm(
-                            this,
+                        bool cancelOne = false;
+                        ShowDimmedDialog(() => new ModernAlertDialog(
                             "Cancelar envío",
                             $"¿Deseas cancelar el envío de '{capturedJob.ItemName}' hacia {capturedJob.TargetLabel}?",
                             "Sí, cancelar",
-                            "Continuar"))
-                        {
+                            "Continuar",
+                            isError: false,
+                            onConfirmed: () => cancelOne = true));
+
+                        if (cancelOne)
                             _queue.CancelJob(capturedJob.JobId);
-                        }
                     };
 
                     tag.BtnPause = btnPause;
@@ -2907,16 +3011,67 @@ namespace ONKOS.UI
             }
         }
 
+        private DialogResult ShowDimmedDialog(Func<Form> dialogFactory)
+        {
+            Form dimOverlay = null;
+            try
+            {
+                if (!IsDisposed && !Disposing && IsHandleCreated && Visible)
+                {
+                    Point screenOrigin = PointToScreen(Point.Empty);
+                    dimOverlay = new Form
+                    {
+                        FormBorderStyle = FormBorderStyle.None,
+                        ShowInTaskbar = false,
+                        StartPosition = FormStartPosition.Manual,
+                        Location = screenOrigin,
+                        Size = ClientSize,
+                        BackColor = Color.Black,
+                        Opacity = 0.42,
+                        Enabled = false,
+                        TopMost = false
+                    };
+                    dimOverlay.Show(this);
+                }
+
+                using (Form dlg = dialogFactory())
+                {
+                    if (dlg == null)
+                        return DialogResult.Cancel;
+                    return dlg.ShowDialog(dimOverlay ?? (IWin32Window)this);
+                }
+            }
+            finally
+            {
+                if (dimOverlay != null && !dimOverlay.IsDisposed)
+                {
+                    dimOverlay.Close();
+                    dimOverlay.Dispose();
+                }
+
+                if (!IsDisposed && !Disposing)
+                {
+                    BringToFront();
+                    Activate();
+                    Focus();
+                }
+            }
+        }
+
         private async void BtnSendPill_Click(object sender, EventArgs e)
         {
             if (_isSendingMode)
             {
-                if (ModernAlertDialog.ShowConfirm(
-                    this,
+                bool cancelActive = false;
+                ShowDimmedDialog(() => new ModernAlertDialog(
                     "Cancelar envío",
                     "¿Deseas detener y cancelar los envíos que están en curso?",
                     "Sí, cancelar",
-                    "Continuar"))
+                    "Continuar",
+                    isError: false,
+                    onConfirmed: () => cancelActive = true));
+
+                if (cancelActive)
                 {
                     _queue.CancelAllActive();
                     UpdateActionProgressBar(0, string.Empty, "Listo");
@@ -2946,12 +3101,14 @@ namespace ONKOS.UI
             if (offlineTargets.Count > 0)
             {
                 string offlineNames = string.Join(", ", offlineTargets.Select(t => t.FullName ?? t.IPv4));
-                bool sendAnyway = ModernAlertDialog.ShowConfirm(
-                    this,
+                bool sendAnyway = false;
+                ShowDimmedDialog(() => new ModernAlertDialog(
                     "Destinatario sin conexión",
-                    $"Los siguientes equipos aparecen sin conexión: {offlineNames}.\n\n¿Deseas dejar el envío en cola para intentarlo ahora o quitarlos de este envío?",
-                    "Enviar de todas formas",
-                    "Quitar sin conexión");
+                    $"Aparecen sin conexión: {offlineNames}.\n\n¿Deseas enviar de todas formas o quitarlos de este envío?",
+                    "Enviar igual",
+                    "Quitar equipo",
+                    isError: false,
+                    onConfirmed: () => sendAnyway = true));
 
                 if (!sendAnyway)
                 {
@@ -2967,20 +3124,24 @@ namespace ONKOS.UI
             }
 
             string recipientNames = string.Join(", ", targets.Select(t => $"{(t.FullName ?? t.IPv4)} ({t.IPv4})"));
-            if (!ModernAlertDialog.ShowConfirm(
-                this,
+            bool confirmedSend = false;
+            ShowDimmedDialog(() => new ModernAlertDialog(
                 "Confirmar destinatarios",
                 $"Vas a enviar {_selectedPaths.Count} {(_selectedPaths.Count == 1 ? "elemento" : "elementos")} ({FormatBytes(_cachedSelectionBytes)}) a:\n\n{recipientNames}\n\n¿Confirmas el envío?",
-                "Confirmar y enviar",
-                "Revisar"))
-            {
+                "Enviar ahora",
+                "Cancelar",
+                isError: false,
+                onConfirmed: () => confirmedSend = true));
+
+            if (!confirmedSend)
                 return;
-            }
 
             List<string> itemsToSend = _selectedPaths.ToList();
             int fileCount = itemsToSend.Count;
             int peerCount = targets.Count;
 
+            _isResettingProgress = false;
+            _batchAlreadyReset = false;
             UpdateActionProgressBar(1, "preparando...", "Preparando envío...");
 
             try
@@ -3065,6 +3226,7 @@ namespace ONKOS.UI
             BackColor = _palette.WindowBg;
             ForeColor = _palette.TextPrimary;
             _pnlHeader.BackColor = _palette.WindowBg;
+            _pnlBackBtn.BackColor = _palette.WindowBg;
             _pnlLogoBtn.BackColor = _palette.WindowBg;
             _pnlThemeBtn.BackColor = _palette.WindowBg;
             _pnlBellBtn.BackColor = _palette.WindowBg;
@@ -3139,6 +3301,7 @@ namespace ONKOS.UI
             ThemeManager.ConfigureSmoothButton(_btnSendPill, _palette, ButtonVariant.Primary, 20);
             LayoutChromeControls();
             SyncVisualState();
+            _pnlBackBtn.Invalidate();
             _pnlLogoBtn.Invalidate();
             _pnlThemeBtn.Invalidate();
             _pnlBellBtn.Invalidate();
