@@ -6,7 +6,6 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net.Security;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -520,7 +519,7 @@ namespace ONKOS.Core.Transfers
                 Directory.CreateDirectory(stagingDir);
                 string zipPath = Path.Combine(stagingDir, $"batch_{Guid.NewGuid().ToString("N")}.zip");
 
-                ZipFile.CreateFromDirectory(fullPath, zipPath, CompressionLevel.NoCompression, includeBaseDirectory: true);
+                ZipFile.CreateFromDirectory(fullPath, zipPath, CompressionLevel.Fastest, includeBaseDirectory: true);
 
                 var info = new FileInfo(zipPath);
                 SecureTransferProtocol.ValidateArchiveSafety(zipPath, info.Length, _limits);
@@ -532,12 +531,12 @@ namespace ONKOS.Core.Transfers
                         $"La carpeta comprimida supera el límite por elemento ({FormatBytes(_limits.MaxSingleFileBytes)}).");
                 }
 
-                // El hash se calcula durante el envío (una sola lectura del archivo).
+                string sha = SecureTransferProtocol.ComputeFileSha256Hex(zipPath);
                 return new PreparedBatchArtifact
                 {
                     SourcePath = fullPath,
                     PackagePath = zipPath,
-                    Sha256Hex = string.Empty,
+                    Sha256Hex = sha,
                     PayloadBytes = info.Length,
                     IsZip = true,
                     OwnsTempFile = true
@@ -554,12 +553,12 @@ namespace ONKOS.Core.Transfers
                     $"El archivo '{fileInfo.Name}' supera el límite máximo por archivo ({FormatBytes(_limits.MaxSingleFileBytes)}).");
             }
 
-            // El hash se calcula durante el envío (una sola lectura del archivo).
+            string fileSha = SecureTransferProtocol.ComputeFileSha256Hex(fullPath);
             return new PreparedBatchArtifact
             {
                 SourcePath = fullPath,
                 PackagePath = fullPath,
-                Sha256Hex = string.Empty,
+                Sha256Hex = fileSha,
                 PayloadBytes = fileInfo.Length,
                 IsZip = false,
                 OwnsTempFile = false
@@ -751,7 +750,7 @@ namespace ONKOS.Core.Transfers
                             Environment.MachineName,
                             jobs.Count);
 
-                        byte[] buffer = new byte[1048576];
+                        byte[] buffer = new byte[262144];
 
                         foreach (TransferQueueJob job in jobs)
                         {
@@ -767,7 +766,7 @@ namespace ONKOS.Core.Transfers
                             {
                                 RelativePath = safeRel,
                                 SizeBytes = totalBytes,
-                                Sha256Hex = string.Empty,
+                                Sha256Hex = job.PreparedSha256,
                                 IsDirectory = false
                             };
 
@@ -784,11 +783,8 @@ namespace ONKOS.Core.Transfers
 
                             long sent = 0L;
                             DateTime startUtc = DateTime.UtcNow;
-                            long lastUiTicks = 0L;
-                            string sentSha256;
 
-                            using (var sha = SHA256.Create())
-                            using (var fs = new FileStream(job.PreparedPackagePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576, FileOptions.SequentialScan | FileOptions.Asynchronous))
+                            using (var fs = new FileStream(job.PreparedPackagePath, FileMode.Open, FileAccess.Read, FileShare.Read, 262144, FileOptions.SequentialScan))
                             {
                                 while (sent < totalBytes)
                                 {
@@ -798,41 +794,29 @@ namespace ONKOS.Core.Transfers
                                     if (read <= 0)
                                         throw new EndOfStreamException("Lectura incompleta del archivo de origen.");
 
-                                    sha.TransformBlock(buffer, 0, read, null, 0);
                                     await ssl.WriteAsync(buffer, 0, read, token).ConfigureAwait(false);
                                     sent += read;
 
-                                    // Punto 5: actualizar velocidad/progreso como máximo ~5 veces por segundo.
-                                    long nowTicks = Environment.TickCount;
-                                    if (sent >= totalBytes || unchecked(nowTicks - lastUiTicks) >= 200L)
+                                    double elapsedSec = Math.Max(0.05, (DateTime.UtcNow - startUtc).TotalSeconds);
+                                    job.SentBytes = sent;
+                                    job.BytesPerSecond = sent / elapsedSec;
+                                    if (job.BytesPerSecond > 1.0 && totalBytes > sent)
                                     {
-                                        lastUiTicks = nowTicks;
-                                        double elapsedSec = Math.Max(0.05, (DateTime.UtcNow - startUtc).TotalSeconds);
-                                        job.SentBytes = sent;
-                                        job.BytesPerSecond = sent / elapsedSec;
-                                        if (job.BytesPerSecond > 1.0 && totalBytes > sent)
-                                        {
-                                            double remSec = (totalBytes - sent) / job.BytesPerSecond;
-                                            job.EstimatedRemaining = TimeSpan.FromSeconds(Math.Min(86400.0, remSec));
-                                        }
+                                        double remSec = (totalBytes - sent) / job.BytesPerSecond;
+                                        job.EstimatedRemaining = TimeSpan.FromSeconds(Math.Min(86400.0, remSec));
+                                    }
 
-                                        int pct = totalBytes > 0L ? (int)Math.Min(99L, (sent * 100L) / totalBytes) : 99;
-                                        if (pct != job.ProgressPercent)
-                                        {
-                                            job.ProgressPercent = pct;
-                                            job.UpdatedUtc = DateTime.UtcNow;
-                                            NotifyUpdated(job);
-                                        }
+                                    int pct = totalBytes > 0L ? (int)Math.Min(99L, (sent * 100L) / totalBytes) : 99;
+                                    if (pct != job.ProgressPercent)
+                                    {
+                                        job.ProgressPercent = pct;
+                                        job.UpdatedUtc = DateTime.UtcNow;
+                                        NotifyUpdated(job);
                                     }
                                 }
-
-                                sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-                                sentSha256 = SecureTransferProtocol.ToHex(sha.Hash);
                             }
 
-                            job.PreparedSha256 = sentSha256;
                             await ssl.FlushAsync(token).ConfigureAwait(false);
-                            SecureTransferProtocol.WriteTrailerHash(writer, sentSha256);
                             string finalAck = reader.ReadString();
                             if (!string.Equals(finalAck, "DONE", StringComparison.Ordinal))
                                 throw new IOException($"Respuesta final inesperada del receptor: {finalAck}");
