@@ -228,6 +228,10 @@ namespace ONKOS.UI
         private readonly Button _btnAddMoreBar;
         private readonly LinkLabel _lnkFilesViewQueue;
         private readonly Label _lblFilesSummary;
+        private readonly CheckBox _chkSelectAllFiles;
+        private readonly Button _btnRemoveSelectedFiles;
+        private readonly HashSet<string> _checkedFilePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private bool _updatingFileSelection;
         private readonly ModernScrollContainer _scrollFiles;
 
         // Estado 2B: Paso 2 - Destinatarios ("Enviar a")
@@ -559,7 +563,24 @@ namespace ONKOS.UI
             _pnlTopFilesActions.Controls.Add(_lnkFilesViewQueue);
             _pnlTopFilesActions.Controls.Add(_spacerFilesBtn);
 
-            _pnlFilesHeader = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 8, 0, 2), BackColor = _palette.WindowBg };
+            _pnlFilesHeader = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(0, 5, 0, 2), BackColor = _palette.WindowBg };
+            _chkSelectAllFiles = new CheckBox
+            {
+                Text = "Seleccionar todos", AutoSize = true, Dock = DockStyle.Left,
+                ForeColor = _palette.TextSecondary, BackColor = Color.Transparent,
+                Font = ThemeManager.SecondaryFont, FlatStyle = FlatStyle.Flat,
+                CheckAlign = ContentAlignment.MiddleLeft, TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(0, 0, 8, 0)
+            };
+            _chkSelectAllFiles.CheckedChanged += (s, e) => SetAllFileSelection(_chkSelectAllFiles.Checked);
+            _btnRemoveSelectedFiles = new Button
+            {
+                Text = "Quitar seleccionados", AutoSize = true, Height = 24,
+                Dock = DockStyle.Left, Visible = false, TabStop = true,
+                Font = ThemeManager.SecondaryFont, Margin = new Padding(6, 0, 0, 0)
+            };
+            ThemeManager.ConfigureSmoothButton(_btnRemoveSelectedFiles, _palette, ButtonVariant.Danger, 8);
+            _btnRemoveSelectedFiles.Click += (s, e) => RemoveCheckedPaths();
             var lblForSend = new Label
             {
                 Text = "Archivos y carpetas seleccionados",
@@ -578,7 +599,7 @@ namespace ONKOS.UI
                 Dock = DockStyle.Right,
                 AutoSize = true
             };
-            _pnlFilesHeader.Controls.AddRange(new Control[] { lblForSend, _lblFilesSummary });
+            _pnlFilesHeader.Controls.AddRange(new Control[] { _lblFilesSummary, lblForSend, _btnRemoveSelectedFiles, _chkSelectAllFiles });
 
             _scrollFiles = new ModernScrollContainer
             {
@@ -2011,6 +2032,21 @@ namespace ONKOS.UI
                     Cursor = Cursors.Default
                 };
 
+                var checkItem = new CheckBox
+                {
+                    Size = new Size(20, 22), Location = new Point(10, 17),
+                    BackColor = Color.Transparent, ForeColor = _palette.AccentStart,
+                    Checked = _checkedFilePaths.Contains(path), TabStop = true
+                };
+                checkItem.CheckedChanged += (s, e) =>
+                {
+                    if (_updatingFileSelection) return;
+                    if (checkItem.Checked) _checkedFilePaths.Add(path);
+                    else _checkedFilePaths.Remove(path);
+                    UpdateFileSelectionControls();
+                };
+                card.Controls.Add(checkItem);
+
                 var btnRemove = new DoubleBufferedPanel
                 {
                     Size = new Size(28, 28),
@@ -2081,13 +2117,13 @@ namespace ONKOS.UI
                     if (nativeIcon != null)
                     {
                         e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        e.Graphics.DrawImage(nativeIcon, new Rectangle(13, 17, 22, 22));
+                        e.Graphics.DrawImage(nativeIcon, new Rectangle(37, 17, 22, 22));
                     }
                     else
                     {
                         LineIconKind kind = LineIcons.DetectFileKind(path);
                         Color iconCol = kind == LineIconKind.Folder ? _palette.StatusWarning : _palette.AccentStart;
-                        LineIcons.DrawIcon(e.Graphics, kind, new Rectangle(12, 16, 24, 24), iconCol, 1.7F);
+                        LineIcons.DrawIcon(e.Graphics, kind, new Rectangle(36, 16, 24, 24), iconCol, 1.7F);
                     }
 
                     string name = Path.GetFileName(path);
@@ -2097,7 +2133,7 @@ namespace ONKOS.UI
                         e.Graphics,
                         name,
                         ThemeManager.BodyFont,
-                        new Rectangle(44, 9, card.Width - 88, 21),
+                        new Rectangle(68, 9, card.Width - 112, 21),
                         _palette.TextPrimary,
                         TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
@@ -2106,7 +2142,7 @@ namespace ONKOS.UI
                         e.Graphics,
                         sub,
                         ThemeManager.SecondaryFont,
-                        new Rectangle(44, 30, card.Width - 88, 18),
+                        new Rectangle(68, 30, card.Width - 112, 18),
                         _palette.TextSecondary,
                         TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
                 };
@@ -2122,6 +2158,7 @@ namespace ONKOS.UI
             _lblFilesSummary.Text = _selectedPaths.Count > 0
                 ? $"{_selectedPaths.Count} {(_selectedPaths.Count == 1 ? "elemento" : "elementos")} · {FormatBytes(_cachedSelectionBytes)}"
                 : string.Empty;
+            UpdateFileSelectionControls();
         }
 
         private void RebuildAreaChips()
@@ -3004,6 +3041,47 @@ namespace ONKOS.UI
             }
         }
 
+        private void SetAllFileSelection(bool selected)
+        {
+            if (_updatingFileSelection) return;
+            _updatingFileSelection = true;
+            try
+            {
+                _checkedFilePaths.Clear();
+                if (selected)
+                    foreach (string path in _selectedPaths) _checkedFilePaths.Add(path);
+                RebuildFileCards();
+            }
+            finally { _updatingFileSelection = false; }
+            UpdateFileSelectionControls();
+        }
+
+        private void UpdateFileSelectionControls()
+        {
+            if (_chkSelectAllFiles == null || _btnRemoveSelectedFiles == null) return;
+            int count = _checkedFilePaths.Count(path => _selectedPaths.Contains(path, StringComparer.OrdinalIgnoreCase));
+            _btnRemoveSelectedFiles.Visible = count > 0;
+            _btnRemoveSelectedFiles.Text = count == 1 ? "Quitar (1)" : "Quitar (" + count + ")";
+            _chkSelectAllFiles.Enabled = _selectedPaths.Count > 0;
+            _updatingFileSelection = true;
+            _chkSelectAllFiles.Checked = _selectedPaths.Count > 0 && count == _selectedPaths.Count;
+            _updatingFileSelection = false;
+        }
+
+        private void RemoveCheckedPaths()
+        {
+            if (_checkedFilePaths.Count == 0) return;
+            foreach (string path in _checkedFilePaths.ToList())
+            {
+                PathSizeCache.Invalidate(path);
+                _selectedPaths.RemoveAll(item => string.Equals(item, path, StringComparison.OrdinalIgnoreCase));
+            }
+            _checkedFilePaths.Clear();
+            _hoveredFileIndex = -1;
+            SyncVisualState();
+            RunFireAndForget(RecalculateSelectionSizeAsync(), "RecalculateSelectionSizeAsync(RemoveCheckedPaths)");
+        }
+
         private void RemovePathAt(int index)
         {
             if (index < 0 || index >= _selectedPaths.Count)
@@ -3011,6 +3089,7 @@ namespace ONKOS.UI
             string p = _selectedPaths[index];
             PathSizeCache.Invalidate(p);
             _selectedPaths.RemoveAt(index);
+            _checkedFilePaths.Remove(p);
             _hoveredFileIndex = -1;
             SyncVisualState();
             RunFireAndForget(RecalculateSelectionSizeAsync(), "RecalculateSelectionSizeAsync(RemovePathAt)");
@@ -3320,6 +3399,13 @@ namespace ONKOS.UI
             _lblUserArea.ForeColor = _palette.TextSecondary;
             _lblFilesSummary.BackColor = Color.Transparent;
             _lblFilesSummary.ForeColor = _palette.TextSecondary;
+            if (_chkSelectAllFiles != null)
+            {
+                _chkSelectAllFiles.ForeColor = _palette.TextSecondary;
+                _chkSelectAllFiles.BackColor = Color.Transparent;
+            }
+            if (_btnRemoveSelectedFiles != null)
+                ThemeManager.ConfigureSmoothButton(_btnRemoveSelectedFiles, _palette, ButtonVariant.Danger, 8);
             _lblServiceStatus.BackColor = Color.Transparent;
             _lblServiceStatus.ForeColor = _palette.TextSecondary;
 
