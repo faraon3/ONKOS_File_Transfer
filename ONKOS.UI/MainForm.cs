@@ -3278,7 +3278,7 @@ namespace ONKOS.UI
             void GetResult(out IShellItem ppsi);
             void AddPlace([In] IShellItem psi, int fdcp);
             void SetDefaultExtension([In, MarshalAs(UnmanagedType.LPWStr)] string pszDefaultExtension);
-            void Close([MarshalAs(UnmanagedType.Error)] int hr);
+            void Close([In] int hr);
             void SetClientGuid([In] ref Guid guid);
             void ClearClientKeys();
             void SetFilter([In] IntPtr pFilter);
@@ -3309,7 +3309,7 @@ namespace ONKOS.UI
             new void GetResult(out IShellItem ppsi);
             new void AddPlace([In] IShellItem psi, int fdcp);
             new void SetDefaultExtension([In, MarshalAs(UnmanagedType.LPWStr)] string pszDefaultExtension);
-            new void Close([MarshalAs(UnmanagedType.Error)] int hr);
+            new void Close([In] int hr);
             new void SetClientGuid([In] ref Guid guid);
             new void ClearClientKeys();
             new void SetFilter([In] IntPtr pFilter);
