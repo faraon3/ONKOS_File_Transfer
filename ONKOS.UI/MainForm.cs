@@ -73,6 +73,8 @@ namespace ONKOS.UI
 
         // Cabecera
         private readonly Panel _pnlHeader;
+        private readonly Panel _pnlLogoBtn;
+        private readonly Panel _pnlThemeBtn;
         private readonly Panel _pnlAvatarBtn;
         private readonly Panel _pnlBellBtn;
         private readonly Label _lblUserName;
@@ -162,14 +164,32 @@ namespace ONKOS.UI
                 BackColor = _palette.WindowBg,
                 Padding = new Padding(18, 12, 18, 8)
             };
-            _pnlHeader.Paint += OnHeaderPaint;
+
+            _pnlLogoBtn = new DoubleBufferedPanel
+            {
+                Size = new Size(34, 34),
+                Location = new Point(18, 16),
+                BackColor = _palette.WindowBg,
+                Cursor = Cursors.Hand,
+                TabStop = true
+            };
+            _pnlLogoBtn.Paint += OnLogoButtonPaint;
+            _pnlLogoBtn.Click += (s, e) => OnLogoButtonClicked();
+            _pnlLogoBtn.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+                {
+                    e.Handled = true;
+                    OnLogoButtonClicked();
+                }
+            };
 
             _lblUserName = new Label
             {
                 Text = UiResources.AppTitle,
                 Font = ThemeManager.SectionFont,
                 ForeColor = _palette.TextPrimary,
-                Location = new Point(58, 10),
+                Location = new Point(60, 10),
                 AutoSize = true
             };
 
@@ -178,20 +198,21 @@ namespace ONKOS.UI
                 Text = BuildUserSubtitle(),
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
-                Location = new Point(58, 34),
+                Location = new Point(60, 34),
                 AutoSize = true
             };
 
             _avatarMenu = new ContextMenuStrip();
             _avatarMenu.Items.Add("Abrir recibidos", null, (s, e) => OpenInboxFolder());
             _avatarMenu.Items.Add("Mi perfil", null, (s, e) => OpenProfileWizard());
+            _avatarMenu.Items.Add("Alternar tema claro / oscuro", null, (s, e) => ToggleLightDarkTheme());
             _avatarMenu.Items.Add("Configuración", null, (s, e) => OpenSettings());
             _avatarMenu.Items.Add("Ayuda", null, (s, e) => ShowHelpDialog());
 
             _pnlAvatarBtn = new DoubleBufferedPanel
             {
                 Size = new Size(34, 34),
-                Location = new Point(Math.Max(120, ClientSize.Width - 52), 17),
+                Location = new Point(Math.Max(150, ClientSize.Width - 52), 17),
                 BackColor = _palette.WindowBg,
                 Cursor = Cursors.Hand,
                 TabStop = true
@@ -209,7 +230,7 @@ namespace ONKOS.UI
             _pnlBellBtn = new DoubleBufferedPanel
             {
                 Size = new Size(34, 34),
-                Location = new Point(Math.Max(80, ClientSize.Width - 92), 17),
+                Location = new Point(Math.Max(110, ClientSize.Width - 92), 17),
                 BackColor = _palette.WindowBg,
                 Cursor = Cursors.Hand,
                 TabStop = true
@@ -224,7 +245,40 @@ namespace ONKOS.UI
             };
             _pnlBellBtn.Click += (s, e) => OpenActivityWindow("Alertas");
 
-            _pnlHeader.Controls.AddRange(new Control[] { _lblUserName, _lblUserArea, _pnlBellBtn, _pnlAvatarBtn });
+            _pnlThemeBtn = new DoubleBufferedPanel
+            {
+                Size = new Size(34, 34),
+                Location = new Point(Math.Max(70, ClientSize.Width - 132), 17),
+                BackColor = _palette.WindowBg,
+                Cursor = Cursors.Hand,
+                TabStop = true
+            };
+            _pnlThemeBtn.Paint += OnThemeButtonPaint;
+            _pnlThemeBtn.GotFocus += (s, e) => _pnlThemeBtn.Invalidate();
+            _pnlThemeBtn.LostFocus += (s, e) => _pnlThemeBtn.Invalidate();
+            _pnlThemeBtn.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+                {
+                    e.Handled = true;
+                    ToggleLightDarkTheme();
+                }
+            };
+            _pnlThemeBtn.Click += (s, e) => ToggleLightDarkTheme();
+
+            var headerTip = new ToolTip();
+            headerTip.SetToolTip(_pnlLogoBtn, "Adjuntar archivos o volver al inicio");
+            headerTip.SetToolTip(_pnlThemeBtn, "Cambiar entre tema claro y oscuro");
+
+            _pnlHeader.Controls.AddRange(new Control[]
+            {
+                _pnlLogoBtn,
+                _lblUserName,
+                _lblUserArea,
+                _pnlThemeBtn,
+                _pnlBellBtn,
+                _pnlAvatarBtn
+            });
 
             // Barra de progreso moderna (Carga y Envío)
             _pnlActionProgress = new Panel
@@ -667,6 +721,7 @@ namespace ONKOS.UI
             _trayMenu.Items.Add("Abrir " + UiResources.AppTitle, null, (s, e) => BringToFrontFromSecondInstance());
             _trayMenu.Items.Add("Abrir recibidos", null, (s, e) => OpenInboxFolder());
             _trayMenu.Items.Add("Actividad", null, (s, e) => OpenActivityWindow("Recibidos"));
+            _trayMenu.Items.Add("Alternar tema claro / oscuro", null, (s, e) => ToggleLightDarkTheme());
             _trayMenu.Items.Add("Configuración", null, (s, e) => OpenSettings());
 
             _trayIcon = new NotifyIcon
@@ -708,6 +763,91 @@ namespace ONKOS.UI
             SyncVisualState();
             LayoutDropZoneControls();
             UpdateActionProgressBar(0, string.Empty, "Listo");
+        }
+
+        private void OnLogoButtonClicked()
+        {
+            if (_isSendingMode)
+                ExitSendingViewToNewSend();
+            else
+                PickFilesDialog();
+        }
+
+        private void ToggleLightDarkTheme()
+        {
+            AppThemeMode nextMode = _palette.EffectiveMode == AppThemeMode.Dark
+                ? AppThemeMode.Light
+                : AppThemeMode.Dark;
+            try { ThemeManager.SaveMode(nextMode); }
+            catch { }
+            _palette = ThemeManager.GetPalette(nextMode);
+            ApplyPaletteToMain();
+        }
+
+        private void OnLogoButtonPaint(object sender, PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var winBrush = new SolidBrush(_palette.WindowBg))
+                e.Graphics.FillRectangle(winBrush, _pnlLogoBtn.ClientRectangle);
+
+            var logoRect = new RectangleF(1, 1, 32, 32);
+            using (GraphicsPath path = ThemeManager.CreateRoundedRectangle(logoRect, 9F))
+            using (var grad = new LinearGradientBrush(logoRect, _palette.AccentStart, _palette.AccentEnd, LinearGradientMode.Horizontal))
+            {
+                e.Graphics.FillPath(grad, path);
+            }
+            using (var pen = new Pen(Color.White, 1.9F) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                // Flecha superior hacia la derecha
+                e.Graphics.DrawLine(pen, 10, 14, 23, 14);
+                e.Graphics.DrawLine(pen, 19, 10, 23, 14);
+                e.Graphics.DrawLine(pen, 19, 18, 23, 14);
+                // Flecha inferior hacia la izquierda
+                e.Graphics.DrawLine(pen, 24, 21, 11, 21);
+                e.Graphics.DrawLine(pen, 15, 17, 11, 21);
+                e.Graphics.DrawLine(pen, 15, 25, 11, 21);
+            }
+        }
+
+        private void OnThemeButtonPaint(object sender, PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var winBrush = new SolidBrush(_palette.WindowBg))
+                e.Graphics.FillRectangle(winBrush, _pnlThemeBtn.ClientRectangle);
+
+            var rect = new RectangleF(1, 1, 32, 32);
+            using (var brush = new SolidBrush(_palette.ElevatedSurfaceBg))
+            using (var pen = new Pen(_pnlThemeBtn.Focused ? _palette.AccentStart : _palette.BorderSoft, _pnlThemeBtn.Focused ? 1.5F : 1F))
+            {
+                e.Graphics.FillEllipse(brush, rect);
+                e.Graphics.DrawEllipse(pen, rect);
+            }
+
+            bool isDark = _palette.EffectiveMode == AppThemeMode.Dark;
+            using (var iconPen = new Pen(_palette.TextPrimary, 1.65F) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                if (isDark)
+                {
+                    // Sol en modo oscuro para volver a tema claro
+                    e.Graphics.DrawEllipse(iconPen, 12.5F, 12.5F, 9F, 9F);
+                    e.Graphics.DrawLine(iconPen, 17, 7, 17, 9.5F);
+                    e.Graphics.DrawLine(iconPen, 17, 24.5F, 17, 27);
+                    e.Graphics.DrawLine(iconPen, 7, 17, 9.5F, 17);
+                    e.Graphics.DrawLine(iconPen, 24.5F, 17, 27, 17);
+                }
+                else
+                {
+                    // Luna creciente en modo claro para pasar a tema oscuro
+                    using (var moonPath = new GraphicsPath())
+                    {
+                        moonPath.AddArc(10F, 10F, 14F, 14F, 40F, 260F);
+                        moonPath.AddArc(14F, 9F, 11F, 12F, 260F, -220F);
+                        moonPath.CloseFigure();
+                        using (var moonBrush = new SolidBrush(_palette.TextPrimary))
+                            e.Graphics.FillPath(moonBrush, moonPath);
+                    }
+                }
+            }
         }
 
         private void OnProgressTrackPaint(object sender, PaintEventArgs e)
@@ -827,9 +967,11 @@ namespace ONKOS.UI
         {
             int w = ClientSize.Width;
             if (_pnlAvatarBtn != null)
-                _pnlAvatarBtn.Location = new Point(Math.Max(120, w - 52), 17);
+                _pnlAvatarBtn.Location = new Point(Math.Max(150, w - 52), 17);
             if (_pnlBellBtn != null)
-                _pnlBellBtn.Location = new Point(Math.Max(80, w - 92), 17);
+                _pnlBellBtn.Location = new Point(Math.Max(110, w - 92), 17);
+            if (_pnlThemeBtn != null)
+                _pnlThemeBtn.Location = new Point(Math.Max(70, w - 132), 17);
 
             int leftReserve = (_btnNewReceivedChip != null && _btnNewReceivedChip.Visible) ? 234 : 142;
             if (_btnSendPill != null)
@@ -909,25 +1051,12 @@ namespace ONKOS.UI
             Opacity = Math.Min(1.0, Opacity + 0.16);
         }
 
-        private void OnHeaderPaint(object sender, PaintEventArgs e)
-        {
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            var logoRect = new RectangleF(18, 15, 32, 32);
-            using (GraphicsPath path = ThemeManager.CreateRoundedRectangle(logoRect, 9F))
-            using (var grad = new LinearGradientBrush(logoRect, _palette.AccentStart, _palette.AccentEnd, LinearGradientMode.Horizontal))
-            {
-                e.Graphics.FillPath(grad, path);
-            }
-            using (var pen = new Pen(Color.White, 2F) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-            {
-                e.Graphics.DrawLine(pen, 29, 25, 39, 25);
-                e.Graphics.DrawLine(pen, 34, 20, 34, 30);
-            }
-        }
-
         private void OnBellPaint(object sender, PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var winBrush = new SolidBrush(_palette.WindowBg))
+                e.Graphics.FillRectangle(winBrush, _pnlBellBtn.ClientRectangle);
+
             if (_pnlBellBtn.Focused)
             {
                 using (var focusPen = new Pen(_palette.AccentStart, 1.5F))
@@ -948,6 +1077,9 @@ namespace ONKOS.UI
         private void OnAvatarPaint(object sender, PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var winBrush = new SolidBrush(_palette.WindowBg))
+                e.Graphics.FillRectangle(winBrush, _pnlAvatarBtn.ClientRectangle);
+
             var rect = new RectangleF(1, 1, 32, 32);
             using (var brush = new SolidBrush(_palette.ElevatedSurfaceBg))
             using (var pen = new Pen(_pnlAvatarBtn.Focused ? _palette.AccentStart : _palette.BorderSoft, _pnlAvatarBtn.Focused ? 1.5F : 1F))
@@ -968,6 +1100,9 @@ namespace ONKOS.UI
         private void OnServiceDotPaint(object sender, PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var winBrush = new SolidBrush(_palette.WindowBg))
+                e.Graphics.FillRectangle(winBrush, _pnlServiceDot.ClientRectangle);
+
             Color c = IsServiceRunning() ? _palette.StatusSuccess : _palette.StatusWarning;
             using (var b = new SolidBrush(c))
             {
@@ -2470,6 +2605,10 @@ namespace ONKOS.UI
             BackColor = _palette.WindowBg;
             ForeColor = _palette.TextPrimary;
             _pnlHeader.BackColor = _palette.WindowBg;
+            _pnlLogoBtn.BackColor = _palette.WindowBg;
+            _pnlThemeBtn.BackColor = _palette.WindowBg;
+            _pnlBellBtn.BackColor = _palette.WindowBg;
+            _pnlAvatarBtn.BackColor = _palette.WindowBg;
             _pnlActionProgress.BackColor = _palette.WindowBg;
             _pnlProgressTrack.BackColor = _palette.WindowBg;
             _lblProgressCaption.ForeColor = _palette.TextSecondary;
@@ -2494,6 +2633,8 @@ namespace ONKOS.UI
             _scrollQueue.BackColor = _palette.WindowBg;
             _lnkEditBatch.LinkColor = _palette.AccentStart;
             _pnlFooter.BackColor = _palette.WindowBg;
+            _pnlLockBadge.BackColor = _palette.WindowBg;
+            _pnlServiceDot.BackColor = _palette.WindowBg;
             _lblUserName.ForeColor = _palette.TextPrimary;
             _lblUserArea.ForeColor = _palette.TextSecondary;
             _lblFilesSummary.ForeColor = _palette.TextSecondary;
@@ -2504,6 +2645,10 @@ namespace ONKOS.UI
             ThemeManager.ConfigureSmoothButton(_btnSendPill, _palette, ButtonVariant.Primary, 20);
             LayoutChromeControls();
             SyncVisualState();
+            _pnlLogoBtn.Invalidate();
+            _pnlThemeBtn.Invalidate();
+            _pnlBellBtn.Invalidate();
+            _pnlAvatarBtn.Invalidate();
             _pnlProgressTrack.Invalidate();
             Invalidate(true);
         }
@@ -2554,3 +2699,449 @@ namespace ONKOS.UI
         }
     }
 }
+```[cite: 10, 11]
+
+---
+
+### 2. `ONKOS.UI\SettingsForm.cs` completo y corregido
+
+```csharp
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.ServiceProcess;
+using System.Text;
+using System.Windows.Forms;
+using Microsoft.Win32;
+using ONKOS.Core.Discovery;
+using ONKOS.Core.Logging;
+using ONKOS.Core.Security;
+using ONKOS.Core.Storage;
+
+namespace ONKOS.UI
+{
+    public sealed class SettingsForm : Form
+    {
+        private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string RunValueName = "ONKOSFileTransfer";
+
+        private readonly TextBox _txtInbox;
+        private readonly ComboBox _cmbTheme;
+        private readonly ToggleSwitchControl _swAutoStart;
+        private readonly ToggleSwitchControl _swAutoAccept;
+        private readonly ToggleSwitchControl _swSound;
+        private readonly Panel _pnlAdvanced;
+        private readonly TextBox _txtDiag;
+        private readonly Timer _fadeTimer;
+        private bool _advExpanded;
+
+        public SettingsForm()
+        {
+            ThemePalette p = ThemeManager.GetCurrentPalette();
+
+            Text = "Configuración";
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            Size = new Size(480, 620);
+            MinimumSize = new Size(420, 480);
+            StartPosition = FormStartPosition.CenterParent;
+            Opacity = ThemeManager.AreAnimationsEnabled() ? 0.0 : 1.0;
+            BackColor = p.WindowBg;
+            ForeColor = p.TextPrimary;
+            Font = ThemeManager.BodyFont;
+
+            var root = new Panel
+            {
+                Dock = DockStyle.Fill,
+                AutoScroll = true,
+                Padding = new Padding(18),
+                BackColor = p.WindowBg
+            };
+
+            var lblTitle = new Label
+            {
+                Text = "Configuración",
+                Font = ThemeManager.SectionFont,
+                ForeColor = p.TextPrimary,
+                Location = new Point(18, 14),
+                AutoSize = true
+            };
+
+            var lblInbox = new Label
+            {
+                Text = "Carpeta de recibidos",
+                Font = ThemeManager.SecondaryFont,
+                ForeColor = p.TextSecondary,
+                Location = new Point(18, 52),
+                AutoSize = true
+            };
+            _txtInbox = new TextBox
+            {
+                Text = AppSettingsStore.GetInboxFolder(),
+                Location = new Point(18, 74),
+                Size = new Size(320, 28),
+                BackColor = p.SurfaceBg,
+                ForeColor = p.TextPrimary,
+                BorderStyle = BorderStyle.FixedSingle,
+                TabStop = true
+            };
+            _txtInbox.Leave += (s, e) => SaveInboxSafe();
+
+            var btnPick = new Button { Text = "Elegir", Size = new Size(88, 28), Location = new Point(346, 74), TabStop = true };
+            ThemeManager.ConfigureSmoothButton(btnPick, p, ButtonVariant.Secondary, 10);
+            btnPick.Click += (s, e) =>
+            {
+                using (var dlg = new FolderBrowserDialog())
+                {
+                    dlg.SelectedPath = Directory.Exists(_txtInbox.Text) ? _txtInbox.Text : AppSettingsStore.GetInboxFolder();
+                    if (dlg.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
+                    {
+                        _txtInbox.Text = dlg.SelectedPath;
+                        SaveInboxSafe();
+                    }
+                }
+            };
+
+            var lblTheme = new Label
+            {
+                Text = "Apariencia",
+                Font = ThemeManager.SecondaryFont,
+                ForeColor = p.TextSecondary,
+                Location = new Point(18, 116),
+                AutoSize = true
+            };
+            _cmbTheme = new ComboBox
+            {
+                Location = new Point(18, 138),
+                Width = 170,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = p.SurfaceBg,
+                ForeColor = p.TextPrimary,
+                TabStop = true
+            };
+            _cmbTheme.Items.AddRange(new object[] { "Claro", "Oscuro", "Automático" });
+            _cmbTheme.SelectedIndex = p.RequestedMode == AppThemeMode.Dark ? 1 : (p.RequestedMode == AppThemeMode.Auto ? 2 : 0);
+            _cmbTheme.SelectedIndexChanged += (s, e) =>
+            {
+                AppThemeMode mode = _cmbTheme.SelectedIndex == 1
+                    ? AppThemeMode.Dark
+                    : (_cmbTheme.SelectedIndex == 2 ? AppThemeMode.Auto : AppThemeMode.Light);
+                ThemeManager.SaveMode(mode);
+            };
+
+            _swAutoStart = new ToggleSwitchControl("Iniciar con Windows", p)
+            {
+                Size = new Size(416, 36),
+                Location = new Point(18, 182),
+                Checked = IsAutoStartEnabled()
+            };
+            _swAutoStart.CheckedChanged += (s, e) => SetAutoStartEnabled(_swAutoStart.Checked);
+
+            ReceiverPolicy pol = ReceiverPolicyStore.Load();
+            _swAutoAccept = new ToggleSwitchControl("Autoaceptar equipos autorizados", p)
+            {
+                Size = new Size(416, 36),
+                Location = new Point(18, 224),
+                Checked = pol.AutoAcceptAuthorized
+            };
+            _swAutoAccept.CheckedChanged += (s, e) =>
+            {
+                try
+                {
+                    ReceiverPolicy cur = ReceiverPolicyStore.Load();
+                    cur.AutoAcceptAuthorized = _swAutoAccept.Checked;
+                    ReceiverPolicyStore.Save(cur);
+                }
+                catch (Exception ex)
+                {
+                    ModernAlertDialog.ShowError(this, "No se pudo guardar la política", ex.Message);
+                }
+            };
+
+            _swSound = new ToggleSwitchControl("Sonido en notificaciones (desactivado por defecto)", p)
+            {
+                Size = new Size(416, 36),
+                Location = new Point(18, 266),
+                Checked = VisualToastForm.IsSoundEnabled()
+            };
+            _swSound.CheckedChanged += (s, e) => VisualToastForm.SetSoundEnabled(_swSound.Checked);
+
+            var lnkAdv = new LinkLabel
+            {
+                Text = "Avanzado y diagnóstico",
+                Font = ThemeManager.SecondaryFont,
+                LinkColor = p.AccentStart,
+                LinkBehavior = LinkBehavior.HoverUnderline,
+                Location = new Point(18, 316),
+                AutoSize = true
+            };
+            lnkAdv.Click += (s, e) =>
+            {
+                _advExpanded = !_advExpanded;
+                _pnlAdvanced.Visible = _advExpanded;
+                if (_advExpanded)
+                    _txtDiag.Text = BuildDiagnostic();
+            };
+
+            _pnlAdvanced = new Panel
+            {
+                Location = new Point(18, 342),
+                Size = new Size(416, 200),
+                Visible = false
+            };
+
+            var btnRefreshDiag = new Button { Text = "Actualizar diagnóstico", Size = new Size(146, 28), Location = new Point(0, 0), TabStop = true };
+            ThemeManager.ConfigureSmoothButton(btnRefreshDiag, p, ButtonVariant.Secondary, 8);
+            btnRefreshDiag.Click += (s, e) => _txtDiag.Text = BuildDiagnostic();
+
+            var btnCopy = new Button { Text = "Copiar informe", Size = new Size(118, 28), Location = new Point(152, 0), TabStop = true };
+            ThemeManager.ConfigureSmoothButton(btnCopy, p, ButtonVariant.Secondary, 8);
+            btnCopy.Click += (s, e) =>
+            {
+                if (!string.IsNullOrWhiteSpace(_txtDiag.Text))
+                    Clipboard.SetText(_txtDiag.Text);
+            };
+
+            var btnLogs = new Button { Text = "Ver logs", Size = new Size(88, 28), Location = new Point(276, 0), TabStop = true };
+            ThemeManager.ConfigureSmoothButton(btnLogs, p, ButtonVariant.Secondary, 8);
+            btnLogs.Click += (s, e) =>
+            {
+                PathAndAclHelper.EnsureSecureDirectories();
+                Process.Start("explorer.exe", FileLogger.Instance.LogsFolder);
+            };
+
+            _txtDiag = new TextBox
+            {
+                Location = new Point(0, 34),
+                Size = new Size(416, 160),
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Both,
+                BackColor = p.SurfaceBg,
+                ForeColor = p.TextPrimary,
+                BorderStyle = BorderStyle.FixedSingle
+            };
+
+            _pnlAdvanced.Controls.AddRange(new Control[] { btnRefreshDiag, btnCopy, btnLogs, _txtDiag });
+            root.Controls.AddRange(new Control[] { lblTitle, lblInbox, _txtInbox, btnPick, lblTheme, _cmbTheme, _swAutoStart, _swAutoAccept, _swSound, lnkAdv, _pnlAdvanced });
+
+            _fadeTimer = new Timer { Interval = 18 };
+            _fadeTimer.Tick += (s, e) =>
+            {
+                if (!ThemeManager.AreAnimationsEnabled() || Opacity >= 1.0)
+                {
+                    Opacity = 1.0;
+                    _fadeTimer.Stop();
+                    return;
+                }
+                Opacity = Math.Min(1.0, Opacity + 0.16);
+            };
+
+            Controls.Add(root);
+            Load += (s, e) => _fadeTimer.Start();
+            FormClosed += (s, e) =>
+            {
+                _fadeTimer.Stop();
+                _fadeTimer.Dispose();
+                DialogResult = DialogResult.OK;
+            };
+        }
+
+        private void SaveInboxSafe()
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(_txtInbox.Text))
+                    AppSettingsStore.SetInboxFolder(_txtInbox.Text.Trim());
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Instance.Warn("UI.Settings", $"Error guardando carpeta ({ex.Message}).");
+                ModernAlertDialog.ShowError(this, "Carpeta no válida", ex.Message);
+            }
+        }
+
+        private static bool IsAutoStartEnabled()
+        {
+            try
+            {
+                using (RegistryKey rk = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false))
+                {
+                    object val = rk?.GetValue(RunValueName);
+                    return val != null && !string.IsNullOrWhiteSpace(val.ToString());
+                }
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static void SetAutoStartEnabled(bool enable)
+        {
+            try
+            {
+                using (RegistryKey rk = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true))
+                {
+                    if (rk == null) return;
+                    if (enable)
+                        rk.SetValue(RunValueName, "\"" + Application.ExecutablePath + "\"");
+                    else
+                        rk.DeleteValue(RunValueName, throwOnMissingValue: false);
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Instance.Warn("UI.Settings", $"Error actualizando inicio automático ({ex.Message}).");
+            }
+        }
+
+        private static string BuildDiagnostic()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("Equipo: " + Environment.MachineName + " · SO: " + Environment.OSVersion);
+            try
+            {
+                using (var sc = new ServiceController("ONKOSTransferService"))
+                    sb.AppendLine("Servicio: " + sc.Status + " · TCP 5050");
+            }
+            catch (Exception)
+            {
+                sb.AppendLine("Servicio: no disponible · TCP 5050");
+            }
+
+            foreach (SubnetInfo s in LanDiscoveryService.DetectActiveLanSubnets())
+                sb.AppendLine($"Red: {s.LocalIp} / {s.SubnetMask} -> Broadcast {s.BroadcastAddress}");
+
+            try
+            {
+                sb.AppendLine("Huella SHA-256: " + DeviceIdentityStore.GetOrCreateThumbprintSha256());
+            }
+            catch (Exception)
+            {
+            }
+
+            string inbox = AppSettingsStore.GetInboxFolder();
+            sb.AppendLine("Carpeta recibidos: " + inbox);
+            string spaceReason;
+            sb.AppendLine("Espacio libre suficiente: " + PathAndAclHelper.HasEnoughFreeSpace(inbox, 0L, out spaceReason));
+            sb.AppendLine("Logs: " + FileLogger.Instance.LogsFolder);
+            return sb.ToString();
+        }
+
+        private sealed class ToggleSwitchControl : Control
+        {
+            private readonly ThemePalette _palette;
+            private bool _checked;
+
+            public event EventHandler CheckedChanged;
+
+            public bool Checked
+            {
+                get => _checked;
+                set
+                {
+                    if (_checked == value) return;
+                    _checked = value;
+                    Invalidate();
+                    CheckedChanged?.Invoke(this, EventArgs.Empty);
+                }
+            }
+
+            public ToggleSwitchControl(string label, ThemePalette palette)
+            {
+                Text = label;
+                _palette = palette;
+                TabStop = true;
+                Cursor = Cursors.Hand;
+                Font = ThemeManager.BodyFont;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
+            }
+
+            protected override void OnClick(EventArgs e)
+            {
+                base.OnClick(e);
+                Focus();
+                Checked = !_checked;
+            }
+
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+                {
+                    e.Handled = true;
+                    Checked = !_checked;
+                }
+                base.OnKeyDown(e);
+            }
+
+            protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+            protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Color parentBg = Parent != null ? Parent.BackColor : _palette.WindowBg;
+                using (var bg = new SolidBrush(parentBg))
+                    e.Graphics.FillRectangle(bg, ClientRectangle);
+
+                var boxRect = new RectangleF(0.5F, 1F, Width - 1F, Height - 2F);
+                using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(boxRect, 10F))
+                using (var surf = new SolidBrush(_palette.SurfaceBg))
+                using (var pen = new Pen(Focused ? _palette.AccentStart : _palette.BorderSoft, Focused ? 1.5F : 1F))
+                {
+                    e.Graphics.FillPath(surf, gp);
+                    e.Graphics.DrawPath(pen, gp);
+                }
+
+                int trackW = 42;
+                int trackH = 22;
+                int trackX = Width - trackW - 12;
+                int trackY = (Height - trackH) / 2;
+                var trackRect = new RectangleF(trackX, trackY, trackW, trackH);
+
+                using (GraphicsPath tPath = ThemeManager.CreateRoundedRectangle(trackRect, 11F))
+                using (var tBrush = new SolidBrush(_checked ? _palette.AccentStart : _palette.ElevatedSurfaceBg))
+                {
+                    e.Graphics.FillPath(tBrush, tPath);
+                }
+
+                float knobSize = 16F;
+                float knobX = _checked ? (trackX + trackW - knobSize - 3F) : (trackX + 3F);
+                float knobY = trackY + 3F;
+                using (var knobBrush = new SolidBrush(_checked ? Color.White : _palette.TextSecondary))
+                {
+                    e.Graphics.FillEllipse(knobBrush, knobX, knobY, knobSize, knobSize);
+                }
+
+                TextRenderer.DrawText(
+                    e.Graphics,
+                    Text,
+                    Font,
+                    new Rectangle(12, 0, Math.Max(60, Width - trackW - 28), Height),
+                    _palette.TextPrimary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            }
+        }
+    }
+}
+```[cite: 10, 12]
+
+### Cómo probarlo
+
+<Steps>
+  <Step subtitle="En tu carpeta del proyecto" title="Reemplaza MainForm.cs y SettingsForm.cs">
+    Copia los códigos de arriba en `ONKOS.UI\MainForm.cs` y `ONKOS.UI\SettingsForm.cs` y guarda.
+    *Verificación:* Ambos archivos quedan guardados sin errores de sintaxis.
+  </Step>
+  <Step subtitle="Compilación" title="Compila ONKOS.UI en Release">
+    Ejecuta tu compilación en `Release` (`compilar_local.bat` o `msbuild`).
+    *Verificación:* La compilación finaliza con 0 errores y genera `ONKOS.UI.exe` actualizado.
+  </Step>
+  <Step subtitle="Prueba visual" title="Haz clic en el logo y en el botón de tema">
+    Abre la aplicación, haz clic en el ícono de transferencia de la esquina superior izquierda (abre la selección de archivos) y haz clic en el botón redondo junto a la campana para cambiar entre tema claro y oscuro.
+    *Verificación:* El logo abre el selector de archivos y la interfaz cambia de claro a oscuro al instante sin esquinas cuadradas superpuestas.
+  </Step>
+</Steps>
