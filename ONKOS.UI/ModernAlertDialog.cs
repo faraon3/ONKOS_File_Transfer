@@ -197,6 +197,24 @@ namespace ONKOS.UI
             LineIcons.DrawIcon(e.Graphics, iconKind, new Rectangle(24, 26, 22, 22), iconColor, 1.8F);
         }
 
+        /// <summary>
+        /// Crea el diálogo de confirmación para que el formulario propietario
+        /// pueda mostrarlo con su propia superposición visual.
+        /// </summary>
+        public static Form CreateConfirm(
+            string title,
+            string message,
+            string confirmText = "Confirmar",
+            string cancelText = "Cancelar")
+        {
+            return new ModernAlertDialog(
+                title,
+                message,
+                ModernAlertKind.Confirm,
+                confirmText,
+                cancelText);
+        }
+
         public static void ShowInfo(IWin32Window owner, string title, string message)
         {
             using (var dlg = new ModernAlertDialog(title, message, ModernAlertKind.Info, "Entendido", null))

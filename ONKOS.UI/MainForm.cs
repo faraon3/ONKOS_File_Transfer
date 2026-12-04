@@ -2509,14 +2509,12 @@ namespace ONKOS.UI
                         if (string.IsNullOrWhiteSpace(capturedJob.JobId))
                             return;
 
-                        bool cancelOne = false;
-                        ShowDimmedDialog(() => new ModernAlertDialog(
-                            "Cancelar envío",
-                            $"¿Deseas cancelar el envío de '{capturedJob.ItemName}' hacia {capturedJob.TargetLabel}?",
-                            "Sí, cancelar",
-                            "Continuar",
-                            isError: false,
-                            onConfirmed: () => cancelOne = true));
+                        bool cancelOne = ShowDimmedDialog(() =>
+                            ModernAlertDialog.CreateConfirm(
+                                "Cancelar envío",
+                                $"¿Deseas cancelar el envío de '{capturedJob.ItemName}' hacia {capturedJob.TargetLabel}?",
+                                "Sí, cancelar",
+                                "Continuar")) == DialogResult.OK;
 
                         if (cancelOne)
                             _queue.CancelJob(capturedJob.JobId);
@@ -3059,14 +3057,12 @@ namespace ONKOS.UI
         {
             if (_isSendingMode)
             {
-                bool cancelActive = false;
-                ShowDimmedDialog(() => new ModernAlertDialog(
-                    "Cancelar envío",
-                    "¿Deseas detener y cancelar los envíos que están en curso?",
-                    "Sí, cancelar",
-                    "Continuar",
-                    isError: false,
-                    onConfirmed: () => cancelActive = true));
+                bool cancelActive = ShowDimmedDialog(() =>
+                    ModernAlertDialog.CreateConfirm(
+                        "Cancelar envío",
+                        "¿Deseas detener y cancelar los envíos que están en curso?",
+                        "Sí, cancelar",
+                        "Continuar")) == DialogResult.OK;
 
                 if (cancelActive)
                 {
@@ -3098,14 +3094,12 @@ namespace ONKOS.UI
             if (offlineTargets.Count > 0)
             {
                 string offlineNames = string.Join(", ", offlineTargets.Select(t => t.FullName ?? t.IPv4));
-                bool sendAnyway = false;
-                ShowDimmedDialog(() => new ModernAlertDialog(
-                    "Destinatario sin conexión",
-                    $"Aparecen sin conexión: {offlineNames}.\n\n¿Deseas enviar de todas formas o quitarlos de este envío?",
-                    "Enviar igual",
-                    "Quitar equipo",
-                    isError: false,
-                    onConfirmed: () => sendAnyway = true));
+                bool sendAnyway = ShowDimmedDialog(() =>
+                    ModernAlertDialog.CreateConfirm(
+                        "Destinatario sin conexión",
+                        $"Aparecen sin conexión: {offlineNames}.\n\n¿Deseas enviar de todas formas o quitarlos de este envío?",
+                        "Enviar igual",
+                        "Quitar equipo")) == DialogResult.OK;
 
                 if (!sendAnyway)
                 {
@@ -3121,14 +3115,12 @@ namespace ONKOS.UI
             }
 
             string recipientNames = string.Join(", ", targets.Select(t => $"{(t.FullName ?? t.IPv4)} ({t.IPv4})"));
-            bool confirmedSend = false;
-            ShowDimmedDialog(() => new ModernAlertDialog(
-                "Confirmar destinatarios",
-                $"Vas a enviar {_selectedPaths.Count} {(_selectedPaths.Count == 1 ? "elemento" : "elementos")} ({FormatBytes(_cachedSelectionBytes)}) a:\n\n{recipientNames}\n\n¿Confirmas el envío?",
-                "Enviar ahora",
-                "Cancelar",
-                isError: false,
-                onConfirmed: () => confirmedSend = true));
+            bool confirmedSend = ShowDimmedDialog(() =>
+                ModernAlertDialog.CreateConfirm(
+                    "Confirmar destinatarios",
+                    $"Vas a enviar {_selectedPaths.Count} {(_selectedPaths.Count == 1 ? "elemento" : "elementos")} ({FormatBytes(_cachedSelectionBytes)}) a:\n\n{recipientNames}\n\n¿Confirmas el envío?\n",
+                    "Enviar ahora",
+                    "Cancelar")) == DialogResult.OK;
 
             if (!confirmedSend)
                 return;
@@ -3484,7 +3476,7 @@ namespace ONKOS.UI
         {
             void BindToHandler([In] IntPtr pbc, [In] ref Guid bhid, [In] ref Guid riid, out IntPtr ppv);
             void GetParent(out IShellItem ppsi);
-            void GetDisplayName([In] SIGDN sigdnName, out IntPtr ppszName);
+            [PreserveSig] int GetDisplayName([In] SIGDN sigdnName, out IntPtr ppszName);
             void GetAttributes([In] uint sfgaoMask, out uint psfgaoAttribs);
             void Compare([In] IShellItem psi, [In] uint hint, out int piOrder);
         }
@@ -3498,7 +3490,7 @@ namespace ONKOS.UI
             void GetParent(out IShellItem ppsi);
             void GetAttributes([In] int AttribFlags, [In] uint sfgaoMask, out uint psfgaoAttribs);
             void GetCount(out uint pdwNumItems);
-            void GetItemAt([In] uint dwIndex, out IShellItem ppsi);
+            [PreserveSig] int GetItemAt([In] uint dwIndex, out IShellItem ppsi);
             void EnumItems([Out] IntPtr ppenumShellItems);
         }
     }
