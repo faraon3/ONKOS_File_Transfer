@@ -34,7 +34,7 @@ namespace ONKOS.Core.Protocol
 
     public static class SecureTransferProtocol
     {
-        public const string ProtocolMagic = "ONKOS_TLS_V3";
+        public const string ProtocolMagic = "ONKOS_TLS_V2";
         private static readonly string[] ReservedWindowsNames = new[]
         {
             "CON", "PRN", "AUX", "NUL",
@@ -60,25 +60,6 @@ namespace ONKOS.Core.Protocol
                 byte[] hash = sha.ComputeHash(fs);
                 return BitConverter.ToString(hash).Replace("-", string.Empty).ToLowerInvariant();
             }
-        }
-
-        public static string ToHex(byte[] hash)
-        {
-            return BitConverter.ToString(hash ?? Array.Empty<byte>()).Replace("-", string.Empty).ToLowerInvariant();
-        }
-
-        public static void WriteTrailerHash(BinaryWriter writer, string sha256Hex)
-        {
-            writer.Write(sha256Hex ?? string.Empty);
-            writer.Flush();
-        }
-
-        public static string ReadTrailerHash(BinaryReader reader)
-        {
-            string hex = (reader.ReadString() ?? string.Empty).Trim().ToLowerInvariant();
-            if (hex.Length != 64)
-                throw new InvalidDataException("Hash SHA-256 final faltante o con formato inválido.");
-            return hex;
         }
 
         public static string NormalizeAndValidateRelativePath(string rawRelativePath, TransferLimits limits)
@@ -290,9 +271,8 @@ namespace ONKOS.Core.Protocol
             if (accumulatedBatchBytes + sizeBytes > limits.MaxTotalBatchBytes)
                 throw new InvalidDataException("El tamaño total del envío excede el límite configurado.");
 
-            // V3: el hash viaja al final del flujo (trailer); en el manifiesto puede ir vacío.
-            if (!isDir && sha256.Length != 0 && sha256.Length != 64)
-                throw new InvalidDataException("Hash SHA-256 con formato inválido.");
+            if (!isDir && (string.IsNullOrWhiteSpace(sha256) || sha256.Length != 64))
+                throw new InvalidDataException("Hash SHA-256 faltante o con formato inválido.");
 
             return new ManifestItem
             {
