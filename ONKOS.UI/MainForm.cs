@@ -67,12 +67,10 @@ namespace ONKOS.UI
 
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
             {
-                // El borde redondeado ya se dibuja en OnRenderToolStripBackground
             }
 
             protected override void OnRenderImageMargin(ToolStripRenderEventArgs e)
             {
-                // Sin franja gris lateral de íconos
             }
 
             protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
@@ -103,7 +101,7 @@ namespace ONKOS.UI
             {
                 Color textColor = !e.Item.Enabled
                     ? _palette.TextSecondary
-                    : (e.Item.Selected ? _palette.TextPrimary : _palette.TextPrimary);
+                    : _palette.TextPrimary;
 
                 var textRect = new Rectangle(
                     14,
@@ -169,6 +167,7 @@ namespace ONKOS.UI
         private string _lastShownNotificationId;
         private string _activeAreaFilter = "Todos";
         private bool _isSendingMode;
+        private bool _isRecipientStep;
         private bool _isLoadingFiles;
         private int _actionProgressPct;
         private string _actionProgressEta = string.Empty;
@@ -199,12 +198,19 @@ namespace ONKOS.UI
         private readonly LinkLabel _lnkChooseFolder;
         private readonly LinkLabel _lnkEmptyViewQueue;
 
-        // Estado 2: Con archivos y destinatarios
-        private readonly Panel _pnlComposeState;
+        // Estado 2A: Paso 1 - Archivos y carpetas (vista amplia sin cortes)
+        private readonly Panel _pnlFilesStep;
         private readonly Button _btnAddMoreBar;
-        private readonly LinkLabel _lnkComposeViewQueue;
+        private readonly Button _btnAddFolderBar;
+        private readonly LinkLabel _lnkFilesViewQueue;
         private readonly Label _lblFilesSummary;
         private readonly ModernScrollContainer _scrollFiles;
+
+        // Estado 2B: Paso 2 - Destinatarios ("Enviar a")
+        private readonly Panel _pnlRecipientsStep;
+        private readonly DoubleBufferedPanel _pnlBatchPill;
+        private readonly Label _lblBatchSummary;
+        private readonly LinkLabel _lnkBackToFiles;
         private readonly FlowLayoutPanel _pnlAreaChips;
         private readonly DoubleBufferedPanel _pnlSearchBox;
         private readonly TextBox _txtPeerSearch;
@@ -463,16 +469,16 @@ namespace ONKOS.UI
             _pnlDropZone.Resize += (s, e) => LayoutDropZoneControls();
             _pnlEmptyState.Controls.Add(_pnlDropZone);
 
-            // Estado 2: Con archivos y destinatarios
-            _pnlComposeState = new Panel
+            // Estado 2A: Paso 1 - Archivos y carpetas (pantalla completa sin cortes)
+            _pnlFilesStep = new Panel
             {
                 Dock = DockStyle.Fill,
                 BackColor = _palette.WindowBg,
-                Padding = new Padding(18, 4, 18, 8),
+                Padding = new Padding(18, 4, 18, 6),
                 Visible = false
             };
 
-            var pnlTopComposeActions = new Panel
+            var pnlTopFilesActions = new Panel
             {
                 Dock = DockStyle.Top,
                 Height = 36,
@@ -481,7 +487,7 @@ namespace ONKOS.UI
 
             _btnAddMoreBar = new Button
             {
-                Text = UiResources.AddMoreFilesText,
+                Text = "+ Agregar archivos",
                 Dock = DockStyle.Fill,
                 Height = 36,
                 TabStop = true
@@ -489,7 +495,17 @@ namespace ONKOS.UI
             ThemeManager.ConfigureSmoothButton(_btnAddMoreBar, _palette, ButtonVariant.Secondary, 10);
             _btnAddMoreBar.Click += (s, e) => PickFilesDialog();
 
-            _lnkComposeViewQueue = new LinkLabel
+            _btnAddFolderBar = new Button
+            {
+                Text = "+ Carpeta",
+                Dock = DockStyle.Right,
+                Width = 98,
+                TabStop = true
+            };
+            ThemeManager.ConfigureSmoothButton(_btnAddFolderBar, _palette, ButtonVariant.Secondary, 10);
+            _btnAddFolderBar.Click += (s, e) => PickFolderDialog();
+
+            _lnkFilesViewQueue = new LinkLabel
             {
                 Text = "Ver cola",
                 Font = ThemeManager.SecondaryFont,
@@ -498,19 +514,22 @@ namespace ONKOS.UI
                 VisitedLinkColor = _palette.AccentStart,
                 LinkBehavior = LinkBehavior.HoverUnderline,
                 Dock = DockStyle.Right,
-                Padding = new Padding(10, 10, 2, 0),
+                Padding = new Padding(8, 10, 4, 0),
                 AutoSize = true,
                 Visible = false
             };
-            _lnkComposeViewQueue.Click += (s, e) => EnterSendingView();
+            _lnkFilesViewQueue.Click += (s, e) => EnterSendingView();
 
-            pnlTopComposeActions.Controls.Add(_btnAddMoreBar);
-            pnlTopComposeActions.Controls.Add(_lnkComposeViewQueue);
+            var spacerFilesBtn = new Panel { Dock = DockStyle.Right, Width = 6, BackColor = _palette.WindowBg };
+            pnlTopFilesActions.Controls.Add(_btnAddMoreBar);
+            pnlTopFilesActions.Controls.Add(_lnkFilesViewQueue);
+            pnlTopFilesActions.Controls.Add(spacerFilesBtn);
+            pnlTopFilesActions.Controls.Add(_btnAddFolderBar);
 
-            var pnlFilesHeader = new Panel { Dock = DockStyle.Top, Height = 26, Padding = new Padding(0, 6, 0, 0), BackColor = _palette.WindowBg };
+            var pnlFilesHeader = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 8, 0, 2), BackColor = _palette.WindowBg };
             var lblForSend = new Label
             {
-                Text = "Para enviar",
+                Text = "Archivos y carpetas seleccionados",
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
                 Dock = DockStyle.Left,
@@ -528,11 +547,73 @@ namespace ONKOS.UI
 
             _scrollFiles = new ModernScrollContainer
             {
-                Dock = DockStyle.Top,
-                Height = 148,
+                Dock = DockStyle.Fill,
                 BackColor = _palette.WindowBg
             };
             _scrollFiles.Resize += (s, e) => RebuildFileCards();
+
+            _pnlFilesStep.Controls.Add(_scrollFiles);
+            _pnlFilesStep.Controls.Add(pnlFilesHeader);
+            _pnlFilesStep.Controls.Add(pnlTopFilesActions);
+
+            // Estado 2B: Paso 2 - Destinatarios ("Enviar a")
+            _pnlRecipientsStep = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = _palette.WindowBg,
+                Padding = new Padding(18, 4, 18, 6),
+                Visible = false
+            };
+
+            _pnlBatchPill = new DoubleBufferedPanel
+            {
+                Dock = DockStyle.Top,
+                Height = 36,
+                BackColor = _palette.WindowBg,
+                Padding = new Padding(12, 8, 12, 8)
+            };
+            _pnlBatchPill.Paint += (s, e) =>
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var winBrush = new SolidBrush(_palette.WindowBg))
+                    e.Graphics.FillRectangle(winBrush, _pnlBatchPill.ClientRectangle);
+
+                var r = new RectangleF(0.5F, 0.5F, _pnlBatchPill.Width - 1F, _pnlBatchPill.Height - 1F);
+                using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 10F))
+                using (var bg = new SolidBrush(_palette.ElevatedSurfaceBg))
+                {
+                    e.Graphics.FillPath(bg, gp);
+                }
+            };
+
+            _lblBatchSummary = new Label
+            {
+                Text = string.Empty,
+                Font = ThemeManager.SecondaryFont,
+                ForeColor = _palette.TextPrimary,
+                BackColor = _palette.ElevatedSurfaceBg,
+                Dock = DockStyle.Left,
+                AutoSize = true
+            };
+
+            _lnkBackToFiles = new LinkLabel
+            {
+                Text = "← Cambiar archivos",
+                Font = ThemeManager.SecondaryFont,
+                BackColor = _palette.ElevatedSurfaceBg,
+                LinkColor = _palette.AccentStart,
+                ActiveLinkColor = _palette.AccentEnd,
+                VisitedLinkColor = _palette.AccentStart,
+                LinkBehavior = LinkBehavior.HoverUnderline,
+                Dock = DockStyle.Right,
+                AutoSize = true
+            };
+            _lnkBackToFiles.Click += (s, e) =>
+            {
+                _isRecipientStep = false;
+                SyncVisualState();
+            };
+            _pnlBatchPill.Controls.AddRange(new Control[] { _lblBatchSummary, _lnkBackToFiles });
 
             var lblSendTo = new Label
             {
@@ -540,8 +621,8 @@ namespace ONKOS.UI
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
                 Dock = DockStyle.Top,
-                Height = 22,
-                Padding = new Padding(0, 6, 0, 0),
+                Height = 24,
+                Padding = new Padding(0, 8, 0, 0),
                 BackColor = _palette.WindowBg
             };
 
@@ -632,13 +713,11 @@ namespace ONKOS.UI
             };
             _scrollPeers.Resize += (s, e) => RebuildPeerCards();
 
-            _pnlComposeState.Controls.Add(_scrollPeers);
-            _pnlComposeState.Controls.Add(_pnlAreaChips);
-            _pnlComposeState.Controls.Add(pnlSearchWrap);
-            _pnlComposeState.Controls.Add(lblSendTo);
-            _pnlComposeState.Controls.Add(_scrollFiles);
-            _pnlComposeState.Controls.Add(pnlFilesHeader);
-            _pnlComposeState.Controls.Add(pnlTopComposeActions);
+            _pnlRecipientsStep.Controls.Add(_scrollPeers);
+            _pnlRecipientsStep.Controls.Add(_pnlAreaChips);
+            _pnlRecipientsStep.Controls.Add(pnlSearchWrap);
+            _pnlRecipientsStep.Controls.Add(lblSendTo);
+            _pnlRecipientsStep.Controls.Add(_pnlBatchPill);
 
             // Estado 3: Enviando / Cola
             _pnlSendingState = new Panel
@@ -826,8 +905,8 @@ namespace ONKOS.UI
             _btnSendPill = new Button
             {
                 Text = UiResources.SendBaseText,
-                Size = new Size(188, 40),
-                Location = new Point(Math.Max(216, _pnlFooterControlsRow.Width - 188), 6),
+                Size = new Size(196, 40),
+                Location = new Point(Math.Max(208, _pnlFooterControlsRow.Width - 196), 6),
                 Enabled = false,
                 TabStop = true
             };
@@ -888,7 +967,8 @@ namespace ONKOS.UI
             FormClosed += OnMainFormClosed;
 
             Controls.Add(_pnlEmptyState);
-            Controls.Add(_pnlComposeState);
+            Controls.Add(_pnlFilesStep);
+            Controls.Add(_pnlRecipientsStep);
             Controls.Add(_pnlSendingState);
             Controls.Add(_pnlFooter);
             Controls.Add(_pnlHeader);
@@ -1150,8 +1230,8 @@ namespace ONKOS.UI
             int leftReserve = (_btnNewReceivedChip != null && _btnNewReceivedChip.Visible) ? 214 : 126;
             if (_btnSendPill != null)
             {
-                int avail = Math.Max(96, rowW - leftReserve);
-                int pillW = Math.Min(195, avail);
+                int avail = Math.Max(110, rowW - leftReserve);
+                int pillW = Math.Min(205, avail);
                 _btnSendPill.Size = new Size(pillW, 40);
                 _btnSendPill.Location = new Point(Math.Max(0, rowW - pillW), 6);
             }
@@ -1621,8 +1701,8 @@ namespace ONKOS.UI
             bool hasQueueItems = _queue.GetSnapshot().Count > 0;
             if (_lnkEmptyViewQueue != null)
                 _lnkEmptyViewQueue.Visible = hasQueueItems;
-            if (_lnkComposeViewQueue != null)
-                _lnkComposeViewQueue.Visible = hasQueueItems;
+            if (_lnkFilesViewQueue != null)
+                _lnkFilesViewQueue.Visible = hasQueueItems;
 
             if (_isSendingMode)
             {
@@ -1675,29 +1755,41 @@ namespace ONKOS.UI
             bool hasQueueItems = _queue.GetSnapshot().Count > 0;
             if (_lnkEmptyViewQueue != null)
                 _lnkEmptyViewQueue.Visible = hasQueueItems;
-            if (_lnkComposeViewQueue != null)
-                _lnkComposeViewQueue.Visible = hasQueueItems;
+            if (_lnkFilesViewQueue != null)
+                _lnkFilesViewQueue.Visible = hasQueueItems;
 
             if (_isSendingMode)
             {
                 _pnlEmptyState.Visible = false;
-                _pnlComposeState.Visible = false;
+                _pnlFilesStep.Visible = false;
+                _pnlRecipientsStep.Visible = false;
                 _pnlSendingState.Visible = true;
                 SyncQueueCards(forceRebuild: true);
             }
             else if (_selectedPaths.Count == 0)
             {
+                _isRecipientStep = false;
                 _pnlEmptyState.Visible = true;
-                _pnlComposeState.Visible = false;
+                _pnlFilesStep.Visible = false;
+                _pnlRecipientsStep.Visible = false;
                 _pnlSendingState.Visible = false;
                 LayoutDropZoneControls();
+            }
+            else if (!_isRecipientStep)
+            {
+                _pnlEmptyState.Visible = false;
+                _pnlFilesStep.Visible = true;
+                _pnlRecipientsStep.Visible = false;
+                _pnlSendingState.Visible = false;
+                RebuildFileCards();
             }
             else
             {
                 _pnlEmptyState.Visible = false;
-                _pnlComposeState.Visible = true;
+                _pnlFilesStep.Visible = false;
+                _pnlRecipientsStep.Visible = true;
                 _pnlSendingState.Visible = false;
-                RebuildFileCards();
+                _lblBatchSummary.Text = $"{_selectedPaths.Count} {(_selectedPaths.Count == 1 ? "archivo/carpeta" : "archivos/carpetas")} · {FormatBytes(_cachedSelectionBytes)}";
                 RebuildAreaChips();
                 RebuildPeerCards();
             }
@@ -1708,6 +1800,7 @@ namespace ONKOS.UI
         private void ExitSendingViewToNewSend()
         {
             _isSendingMode = false;
+            _isRecipientStep = false;
             UpdateActionProgressBar(0, string.Empty, "Listo");
             SyncVisualState();
         }
@@ -1736,12 +1829,25 @@ namespace ONKOS.UI
                 return;
             }
 
-            int files = _selectedPaths.Count;
+            if (_selectedPaths.Count == 0 || _isLoadingFiles)
+            {
+                _btnSendPill.Enabled = false;
+                _btnSendPill.Text = UiResources.SendBaseText;
+                return;
+            }
+
+            if (!_isRecipientStep)
+            {
+                _btnSendPill.Enabled = true;
+                _btnSendPill.Text = $"Para quién ({_selectedPaths.Count}) →";
+                return;
+            }
+
             int peers = _selectedPeerKeys.Count;
-            _btnSendPill.Enabled = files > 0 && peers > 0 && !_isLoadingFiles;
-            _btnSendPill.Text = (files > 0 && peers > 0)
-                ? $"Enviar {files} → {peers}"
-                : UiResources.SendBaseText;
+            _btnSendPill.Enabled = peers > 0;
+            _btnSendPill.Text = peers > 0
+                ? $"Enviar {_selectedPaths.Count} → {peers}"
+                : "Elige destinatario";
         }
 
         private void RebuildFileCards()
@@ -1752,7 +1858,7 @@ namespace ONKOS.UI
             DisposeAndClearControls(content);
 
             int cardWidth = Math.Max(220, _scrollFiles.ClientSize.Width - 14);
-            int cardHeight = 52;
+            int cardHeight = 56;
             int gap = 8;
 
             for (int i = 0; i < _selectedPaths.Count; i++)
@@ -1772,15 +1878,15 @@ namespace ONKOS.UI
                 var btnRemove = new Button
                 {
                     Text = string.Empty,
-                    Size = new Size(26, 26),
-                    Location = new Point(card.Width - 34, 13),
+                    Size = new Size(28, 28),
+                    Location = new Point(card.Width - 36, 14),
                     Visible = (_hoveredFileIndex == idx),
                     TabStop = true
                 };
-                ThemeManager.ConfigureSmoothButton(btnRemove, _palette, ButtonVariant.Secondary, 13);
+                ThemeManager.ConfigureSmoothButton(btnRemove, _palette, ButtonVariant.Secondary, 14);
                 btnRemove.Paint += (s, e) =>
                 {
-                    LineIcons.DrawIcon(e.Graphics, LineIconKind.Close, new Rectangle(6, 6, 14, 14), _palette.TextPrimary, 1.6F);
+                    LineIcons.DrawIcon(e.Graphics, LineIconKind.Close, new Rectangle(7, 7, 14, 14), _palette.TextPrimary, 1.6F);
                 };
                 btnRemove.Click += (s, e) => RemovePathAt(idx);
                 card.Controls.Add(btnRemove);
@@ -1825,13 +1931,13 @@ namespace ONKOS.UI
                     if (nativeIcon != null)
                     {
                         e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        e.Graphics.DrawImage(nativeIcon, new Rectangle(13, 15, 22, 22));
+                        e.Graphics.DrawImage(nativeIcon, new Rectangle(13, 17, 22, 22));
                     }
                     else
                     {
                         LineIconKind kind = LineIcons.DetectFileKind(path);
                         Color iconCol = kind == LineIconKind.Folder ? _palette.StatusWarning : _palette.AccentStart;
-                        LineIcons.DrawIcon(e.Graphics, kind, new Rectangle(12, 14, 24, 24), iconCol, 1.7F);
+                        LineIcons.DrawIcon(e.Graphics, kind, new Rectangle(12, 16, 24, 24), iconCol, 1.7F);
                     }
 
                     string name = Path.GetFileName(path);
@@ -1841,7 +1947,7 @@ namespace ONKOS.UI
                         e.Graphics,
                         name,
                         ThemeManager.BodyFont,
-                        new Rectangle(44, 8, card.Width - 84, 20),
+                        new Rectangle(44, 9, card.Width - 88, 21),
                         _palette.TextPrimary,
                         TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
@@ -1850,7 +1956,7 @@ namespace ONKOS.UI
                         e.Graphics,
                         sub,
                         ThemeManager.SecondaryFont,
-                        new Rectangle(44, 28, card.Width - 84, 18),
+                        new Rectangle(44, 30, card.Width - 88, 18),
                         _palette.TextSecondary,
                         TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
                 };
@@ -1950,7 +2056,7 @@ namespace ONKOS.UI
         private void RefreshPeersAndAreas()
         {
             _cachedPeers = LoadDeduplicatedPeers();
-            if (!_isSendingMode && _selectedPaths.Count > 0)
+            if (!_isSendingMode && _isRecipientStep && _selectedPaths.Count > 0)
             {
                 RebuildAreaChips();
                 RebuildPeerCards();
@@ -1977,7 +2083,7 @@ namespace ONKOS.UI
                 .ToList();
 
             int cardWidth = Math.Max(220, _scrollPeers.ClientSize.Width - 14);
-            int cardHeight = 54;
+            int cardHeight = 56;
             int gap = 8;
 
             if (peers.Count == 0)
@@ -1985,7 +2091,7 @@ namespace ONKOS.UI
                 var emptyCard = new DoubleBufferedPanel
                 {
                     Width = cardWidth,
-                    Height = 54,
+                    Height = 56,
                     Location = new Point(2, 0),
                     BackColor = _palette.WindowBg,
                     Cursor = hasFilterOrQuery ? Cursors.Default : Cursors.Hand
@@ -2020,7 +2126,7 @@ namespace ONKOS.UI
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 };
                 content.Controls.Add(emptyCard);
-                content.Height = 60;
+                content.Height = 62;
                 content.ResumeLayout();
                 _scrollPeers.AttachWheelRecursive(content);
                 _scrollPeers.SyncLayout();
@@ -2082,30 +2188,32 @@ namespace ONKOS.UI
                         e.Graphics.DrawPath(p, gp);
                     }
 
-                    var avRect = new RectangleF(12, 11, 32, 32);
+                    var avRect = new RectangleF(12, 12, 32, 32);
                     using (var avBrush = new SolidBrush(_palette.ElevatedSurfaceBg))
                     {
                         e.Graphics.FillEllipse(avBrush, avRect);
                     }
+                    string initials = GetInitials(peer.FullName);
+                    Size initSz = TextRenderer.MeasureText(e.Graphics, initials, ThemeManager.AvatarFont, Size.Empty, TextFormatFlags.NoPadding);
                     TextRenderer.DrawText(
                         e.Graphics,
-                        GetInitials(peer.FullName),
+                        initials,
                         ThemeManager.AvatarFont,
-                        Rectangle.Round(avRect),
+                        new Point((int)Math.Round(avRect.X + (avRect.Width - initSz.Width) / 2F), (int)Math.Round(avRect.Y + (avRect.Height - initSz.Height) / 2F)),
                         _palette.TextPrimary,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                        TextFormatFlags.NoPadding);
 
                     TextRenderer.DrawText(
                         e.Graphics,
                         peer.FullName ?? peer.IPv4,
                         ThemeManager.BodyFont,
-                        new Rectangle(54, 8, card.Width - 96, 20),
+                        new Rectangle(54, 9, card.Width - 96, 20),
                         _palette.TextPrimary,
                         TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
                     using (var dotB = new SolidBrush(online ? _palette.StatusSuccess : _palette.TextSecondary))
                     {
-                        e.Graphics.FillEllipse(dotB, 54, 34, 7, 7);
+                        e.Graphics.FillEllipse(dotB, 54, 35, 7, 7);
                     }
                     string stateLabel = online ? "En línea" : "Sin conexión";
                     string subPeer = $"{(string.IsNullOrWhiteSpace(peer.Area) ? "General" : peer.Area)} · {peer.IPv4} · {stateLabel}";
@@ -2113,21 +2221,21 @@ namespace ONKOS.UI
                         e.Graphics,
                         subPeer,
                         ThemeManager.SecondaryFont,
-                        new Rectangle(67, 29, card.Width - 110, 18),
+                        new Rectangle(67, 30, card.Width - 110, 18),
                         _palette.TextSecondary,
                         TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
 
                     if (checkedState)
                     {
-                        var chkRect = new RectangleF(card.Width - 34, 17, 20, 20);
+                        var chkRect = new RectangleF(card.Width - 34, 18, 20, 20);
                         using (var chkBrush = new SolidBrush(_palette.AccentStart))
                         {
                             e.Graphics.FillEllipse(chkBrush, chkRect);
                         }
                         using (var pen = new Pen(Color.White, 1.8F) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                         {
-                            e.Graphics.DrawLine(pen, card.Width - 28, 27, card.Width - 25, 30);
-                            e.Graphics.DrawLine(pen, card.Width - 25, 30, card.Width - 19, 24);
+                            e.Graphics.DrawLine(pen, card.Width - 28, 28, card.Width - 25, 31);
+                            e.Graphics.DrawLine(pen, card.Width - 25, 31, card.Width - 19, 25);
                         }
                     }
                 };
@@ -2662,6 +2770,7 @@ namespace ONKOS.UI
                 if (_isSendingMode && added > 0)
                 {
                     _isSendingMode = false;
+                    _isRecipientStep = false;
                     ModernAlertDialog.ShowInfo(
                         this,
                         "Archivos listos para nuevo envío",
@@ -2722,7 +2831,12 @@ namespace ONKOS.UI
 
             _cachedSelectionBytes = total;
             if (!IsDisposed && !Disposing && !_isSendingMode && _selectedPaths.Count > 0)
-                RebuildFileCards();
+            {
+                if (!_isRecipientStep)
+                    RebuildFileCards();
+                else
+                    _lblBatchSummary.Text = $"{_selectedPaths.Count} {(_selectedPaths.Count == 1 ? "archivo/carpeta" : "archivos/carpetas")} · {FormatBytes(_cachedSelectionBytes)}";
+            }
         }
 
         private async void BtnSendPill_Click(object sender, EventArgs e)
@@ -2743,11 +2857,21 @@ namespace ONKOS.UI
                 return;
             }
 
+            if (_selectedPaths.Count == 0)
+                return;
+
+            if (!_isRecipientStep)
+            {
+                _isRecipientStep = true;
+                SyncVisualState();
+                return;
+            }
+
             List<PeerInfo> targets = _cachedPeers
                 .Where(p => _selectedPeerKeys.Contains(PeerContactsStore.BuildContactKey(p)))
                 .ToList();
 
-            if (targets.Count == 0 || _selectedPaths.Count == 0)
+            if (targets.Count == 0)
                 return;
 
             List<PeerInfo> offlineTargets = targets.Where(t => !IsPeerOnline(t)).ToList();
@@ -2805,6 +2929,7 @@ namespace ONKOS.UI
             _selectedPaths.Clear();
             _selectedPeerKeys.Clear();
             _cachedSelectionBytes = 0L;
+            _isRecipientStep = false;
             _isSendingMode = true;
             _lastQueueSignature = string.Empty;
             _lblSendSummary.Text = $"{fileCount} {(fileCount == 1 ? "archivo" : "archivos")} → {peerCount} {(peerCount == 1 ? "equipo" : "equipos")}";
@@ -2890,9 +3015,15 @@ namespace ONKOS.UI
             _lnkChooseFolder.LinkColor = _palette.AccentStart;
             _lnkEmptyViewQueue.BackColor = _palette.SurfaceBg;
             _lnkEmptyViewQueue.LinkColor = _palette.AccentStart;
-            _pnlComposeState.BackColor = _palette.WindowBg;
-            _lnkComposeViewQueue.LinkColor = _palette.AccentStart;
+            _pnlFilesStep.BackColor = _palette.WindowBg;
+            _lnkFilesViewQueue.LinkColor = _palette.AccentStart;
             _scrollFiles.BackColor = _palette.WindowBg;
+            _pnlRecipientsStep.BackColor = _palette.WindowBg;
+            _pnlBatchPill.BackColor = _palette.WindowBg;
+            _lblBatchSummary.BackColor = _palette.ElevatedSurfaceBg;
+            _lblBatchSummary.ForeColor = _palette.TextPrimary;
+            _lnkBackToFiles.BackColor = _palette.ElevatedSurfaceBg;
+            _lnkBackToFiles.LinkColor = _palette.AccentStart;
             _pnlAreaChips.BackColor = _palette.WindowBg;
             _scrollPeers.BackColor = _palette.WindowBg;
             _pnlSearchBox.BackColor = _palette.WindowBg;
@@ -2913,6 +3044,7 @@ namespace ONKOS.UI
             _lblServiceStatus.ForeColor = _palette.TextSecondary;
 
             ThemeManager.ConfigureSmoothButton(_btnAddMoreBar, _palette, ButtonVariant.Secondary, 10);
+            ThemeManager.ConfigureSmoothButton(_btnAddFolderBar, _palette, ButtonVariant.Secondary, 10);
             ThemeManager.ConfigureSmoothButton(_btnNewReceivedChip, _palette, ButtonVariant.Secondary, 15);
             ThemeManager.ConfigureSmoothButton(_btnSendPill, _palette, ButtonVariant.Primary, 20);
             LayoutChromeControls();
@@ -2995,3 +3127,6 @@ namespace ONKOS.UI
         private static extern bool DestroyIcon(IntPtr hIcon);
     }
 }
+```[cite: 7, 10, 11, 14, 15]
+
+Reemplaza **`ONKOS.UI\MainForm.cs`**, compila en `Release` y comprueba que al seleccionar varios archivos se muestran completos en su propia vista antes de pasar a **"Para quién"**[cite: 7, 11, 15]. ¿Te gusta cómo queda ahora esta separación en dos pasos?
