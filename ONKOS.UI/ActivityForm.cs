@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
-using System.Security.Principal;
 using System.Windows.Forms;
 using ONKOS.Core.Models;
 using ONKOS.Core.Notifications;
@@ -266,7 +264,7 @@ namespace ONKOS.UI
                     {
                         Width = w,
                         Height = 54,
-                        BackColor = _palette.SurfaceBg,
+                        BackColor = _palette.WindowBg,
                         Margin = new Padding(0, 0, 0, 8),
                         Cursor = Cursors.Hand
                     };
@@ -281,9 +279,12 @@ namespace ONKOS.UI
                     card.Paint += (s, e) =>
                     {
                         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                        using (var winBrush = new SolidBrush(_palette.WindowBg))
+                            e.Graphics.FillRectangle(winBrush, card.ClientRectangle);
+
                         var r = new RectangleF(0.5F, 0.5F, card.Width - 1F, card.Height - 1F);
                         using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
-                        using (var b = new SolidBrush(card.BackColor))
+                        using (var b = new SolidBrush(_palette.SurfaceBg))
                         using (var p = new Pen(_palette.BorderSoft, 1F))
                         {
                             e.Graphics.FillPath(b, gp);
@@ -312,40 +313,6 @@ namespace ONKOS.UI
 
         private void BuildPeerAuthorizationCards(string query, int width)
         {
-            bool elevated = IsCurrentProcessAdmin();
-            if (!elevated)
-            {
-                var banner = new Panel
-                {
-                    Width = width,
-                    Height = 46,
-                    BackColor = _palette.ElevatedSurfaceBg,
-                    Margin = new Padding(0, 4, 0, 8)
-                };
-
-                var lblAdmin = new Label
-                {
-                    Text = "Aprobar o rechazar equipos requiere privilegios de Administrador.",
-                    Font = ThemeManager.SecondaryFont,
-                    ForeColor = _palette.StatusWarning,
-                    Location = new Point(12, 14),
-                    AutoSize = true
-                };
-
-                var btnElevate = new Button
-                {
-                    Text = "Reiniciar como Admin",
-                    Size = new Size(132, 28),
-                    Location = new Point(Math.Max(10, width - 144), 9),
-                    TabStop = true
-                };
-                ThemeManager.ConfigureSmoothButton(btnElevate, _palette, ButtonVariant.Primary, 8);
-                btnElevate.Click += (s, e) => RelaunchAsAdministrator();
-
-                banner.Controls.AddRange(new Control[] { lblAdmin, btnElevate });
-                _pnlCards.Controls.Add(banner);
-            }
-
             List<AuthorizedPeerRecord> peers = PeerAuthorizationStore.LoadAll()
                 .Where(r => r != null)
                 .Where(r => string.IsNullOrEmpty(query) ||
@@ -361,7 +328,7 @@ namespace ONKOS.UI
             {
                 var lblEmpty = new Label
                 {
-                    Text = "No hay equipos registrados en la lista de autorización.",
+                    Text = "No hay equipos registrados todavía (todos los equipos de la red se aceptan automáticamente).",
                     Font = ThemeManager.SecondaryFont,
                     ForeColor = _palette.TextSecondary,
                     AutoSize = true,
@@ -378,7 +345,7 @@ namespace ONKOS.UI
                 {
                     Width = width,
                     Height = 66,
-                    BackColor = _palette.SurfaceBg,
+                    BackColor = _palette.WindowBg,
                     Margin = new Padding(0, 0, 0, 8)
                 };
 
@@ -387,7 +354,7 @@ namespace ONKOS.UI
                     Text = "Aprobar",
                     Size = new Size(76, 28),
                     Location = new Point(width - 166, 19),
-                    Enabled = elevated && captured.Status != PeerTrustStatus.Approved,
+                    Enabled = captured.Status != PeerTrustStatus.Approved,
                     TabStop = true
                 };
                 ThemeManager.ConfigureSmoothButton(btnApprove, _palette, ButtonVariant.Primary, 8);
@@ -395,10 +362,10 @@ namespace ONKOS.UI
 
                 var btnReject = new Button
                 {
-                    Text = "Rechazar",
+                    Text = "Bloquear",
                     Size = new Size(76, 28),
                     Location = new Point(width - 84, 19),
-                    Enabled = elevated && captured.Status != PeerTrustStatus.Rejected,
+                    Enabled = captured.Status != PeerTrustStatus.Rejected,
                     TabStop = true
                 };
                 ThemeManager.ConfigureSmoothButton(btnReject, _palette, ButtonVariant.Danger, 8);
@@ -409,9 +376,12 @@ namespace ONKOS.UI
                 card.Paint += (s, e) =>
                 {
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var winBrush = new SolidBrush(_palette.WindowBg))
+                        e.Graphics.FillRectangle(winBrush, card.ClientRectangle);
+
                     var r = new RectangleF(0.5F, 0.5F, card.Width - 1F, card.Height - 1F);
                     using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
-                    using (var b = new SolidBrush(card.BackColor))
+                    using (var b = new SolidBrush(_palette.SurfaceBg))
                     using (var p = new Pen(_palette.BorderSoft, 1F))
                     {
                         e.Graphics.FillPath(b, gp);
@@ -421,23 +391,17 @@ namespace ONKOS.UI
                     string statusText;
                     Color stColor;
                     LineIconKind iconKind;
-                    if (captured.Status == PeerTrustStatus.Approved)
+                    if (captured.Status == PeerTrustStatus.Rejected)
                     {
-                        statusText = "Autorizado";
-                        stColor = _palette.StatusSuccess;
-                        iconKind = LineIconKind.CheckCircle;
-                    }
-                    else if (captured.Status == PeerTrustStatus.Rejected)
-                    {
-                        statusText = "Rechazado";
+                        statusText = "Bloqueado";
                         stColor = _palette.StatusError;
                         iconKind = LineIconKind.ErrorCircle;
                     }
                     else
                     {
-                        statusText = "Pendiente";
-                        stColor = _palette.StatusWarning;
-                        iconKind = LineIconKind.Lock;
+                        statusText = "Autorizado";
+                        stColor = _palette.StatusSuccess;
+                        iconKind = LineIconKind.CheckCircle;
                     }
 
                     LineIcons.DrawIcon(e.Graphics, iconKind, new Rectangle(12, 22, 22, 22), stColor, 1.7F);
@@ -480,7 +444,7 @@ namespace ONKOS.UI
                 NotificationCenterStore.PublishGrouped(
                     NotificationCategory.SecurityChange,
                     "auth-decision-" + record.FingerprintSha256,
-                    targetStatus == PeerTrustStatus.Approved ? "Equipo autorizado" : "Equipo rechazado",
+                    targetStatus == PeerTrustStatus.Approved ? "Equipo autorizado" : "Equipo bloqueado",
                     record.DisplayName,
                     record.LastIp);
                 RebuildCards();
@@ -488,40 +452,6 @@ namespace ONKOS.UI
             catch (Exception ex)
             {
                 ModernAlertDialog.ShowError(this, "No se pudo actualizar el equipo", ex.Message);
-            }
-        }
-
-        private void RelaunchAsAdministrator()
-        {
-            try
-            {
-                var psi = new ProcessStartInfo(Application.ExecutablePath)
-                {
-                    Verb = "runas",
-                    UseShellExecute = true
-                };
-                Process.Start(psi);
-                Application.Exit();
-            }
-            catch (Exception ex)
-            {
-                ModernAlertDialog.ShowWarning(this, "Elevación cancelada", ex.Message);
-            }
-        }
-
-        private static bool IsCurrentProcessAdmin()
-        {
-            try
-            {
-                using (var identity = WindowsIdentity.GetCurrent())
-                {
-                    var principal = new WindowsPrincipal(identity);
-                    return principal.IsInRole(WindowsBuiltInRole.Administrator);
-                }
-            }
-            catch
-            {
-                return false;
             }
         }
 
