@@ -226,7 +226,6 @@ namespace ONKOS.UI
         private readonly Panel _pnlFilesHeader;
         private readonly Panel _spacerFilesBtn;
         private readonly Button _btnAddMoreBar;
-        private readonly Button _btnAddFolderBar;
         private readonly LinkLabel _lnkFilesViewQueue;
         private readonly Label _lblFilesSummary;
         private readonly ModernScrollContainer _scrollFiles;
@@ -540,23 +539,15 @@ namespace ONKOS.UI
 
             _btnAddMoreBar = new Button
             {
-                Text = "+ Agregar archivos",
+                Text = "+ Agregar contenido",
                 Dock = DockStyle.Fill,
                 Height = 36,
-                TabStop = true
+                TabStop = true,
+                Font = ThemeManager.BodyFont
             };
             ThemeManager.ConfigureSmoothButton(_btnAddMoreBar, _palette, ButtonVariant.Secondary, 10);
-            _btnAddMoreBar.Click += (s, e) => PickFilesDialog();
-
-            _btnAddFolderBar = new Button
-            {
-                Text = "+ Carpeta",
-                Dock = DockStyle.Right,
-                Width = 98,
-                TabStop = true
-            };
-            ThemeManager.ConfigureSmoothButton(_btnAddFolderBar, _palette, ButtonVariant.Secondary, 10);
-            _btnAddFolderBar.Click += (s, e) => PickFolderDialog();
+            _btnAddMoreBar.Paint += PaintAddContentButton;
+            _btnAddMoreBar.Click += (s, e) => PickContentDialog();
 
             _lnkFilesViewQueue = new LinkLabel
             {
@@ -578,7 +569,6 @@ namespace ONKOS.UI
             _pnlTopFilesActions.Controls.Add(_btnAddMoreBar);
             _pnlTopFilesActions.Controls.Add(_lnkFilesViewQueue);
             _pnlTopFilesActions.Controls.Add(_spacerFilesBtn);
-            _pnlTopFilesActions.Controls.Add(_btnAddFolderBar);
 
             _pnlFilesHeader = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 8, 0, 2), BackColor = _palette.WindowBg };
             var lblForSend = new Label
@@ -2822,18 +2812,64 @@ namespace ONKOS.UI
 
         private void PickFolderDialog()
         {
-            List<string> multiFolders = ShowNativeMultiFolderDialog(Handle, "Seleccionar una o varias carpetas");
-            if (multiFolders != null && multiFolders.Count > 0)
-            {
-                RunFireAndForget(AddPathsAsync(multiFolders), "AddPathsAsync(NativeMultiFolders)");
-                return;
-            }
+            List<string> folders = SelectFolderPaths();
+            if (folders.Count > 0)
+                RunFireAndForget(AddPathsAsync(folders), "AddPathsAsync(FolderPicker)");
+        }
+
+        private List<string> SelectFolderPaths()
+        {
+            List<string> folders = ShowNativeMultiFolderDialog(Handle, "Seleccionar una o varias carpetas");
+            if (folders != null && folders.Count > 0)
+                return folders;
 
             using (var fbd = new FolderBrowserDialog { Description = "Seleccionar carpeta" })
             {
                 if (fbd.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(fbd.SelectedPath))
-                    RunFireAndForget(AddPathsAsync(new[] { fbd.SelectedPath }), "AddPathsAsync(FolderBrowserDialog)");
+                    return new List<string> { fbd.SelectedPath };
             }
+            return new List<string>();
+        }
+
+        private void PickContentDialog()
+        {
+            using (var picker = new ContentPickerDialog(_palette, SelectFolderPaths))
+            {
+                if (picker.ShowDialog(this) == DialogResult.OK && picker.SelectedPaths.Count > 0)
+                    RunFireAndForget(AddPathsAsync(picker.SelectedPaths), "AddPathsAsync(ContentPicker)");
+            }
+        }
+
+        private void PaintAddContentButton(object sender, PaintEventArgs e)
+        {
+            Button button = sender as Button;
+            if (button == null || button.IsDisposed) return;
+
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            RectangleF bounds = new RectangleF(0.5F, 0.5F, button.Width - 1F, button.Height - 1F);
+            Color fill = button.ClientRectangle.Contains(button.PointToClient(Cursor.Position))
+                ? _palette.HoverSurfaceBg
+                : _palette.SurfaceBg;
+
+            using (GraphicsPath path = ThemeManager.CreateRoundedRectangle(bounds, 10F))
+            using (var brush = new SolidBrush(fill))
+            using (var border = new Pen(Color.FromArgb(145, _palette.AccentStart), 1F))
+            {
+                e.Graphics.FillPath(brush, path);
+                e.Graphics.DrawPath(border, path);
+            }
+
+            int iconY = (button.Height - 16) / 2;
+            using (var pen = new Pen(_palette.AccentStart, 1.8F))
+            {
+                e.Graphics.DrawLine(pen, 17, iconY + 8, 33, iconY + 8);
+                e.Graphics.DrawLine(pen, 25, iconY, 25, iconY + 16);
+            }
+
+            TextRenderer.DrawText(e.Graphics, button.Text, button.Font,
+                new Rectangle(40, 0, Math.Max(80, button.Width - 48), button.Height),
+                _palette.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
 
         private static List<string> ShowNativeMultiFolderDialog(IntPtr owner, string title)
@@ -3285,7 +3321,6 @@ namespace ONKOS.UI
             _lblServiceStatus.ForeColor = _palette.TextSecondary;
 
             ThemeManager.ConfigureSmoothButton(_btnAddMoreBar, _palette, ButtonVariant.Secondary, 10);
-            ThemeManager.ConfigureSmoothButton(_btnAddFolderBar, _palette, ButtonVariant.Secondary, 10);
             ThemeManager.ConfigureSmoothButton(_btnNewReceivedChip, _palette, ButtonVariant.Secondary, 15);
             ThemeManager.ConfigureSmoothButton(_btnSendPill, _palette, ButtonVariant.Primary, 20);
             LayoutChromeControls();

@@ -63,6 +63,7 @@
     <Compile Include="FirstRunWizardForm.cs" />
     <Compile Include="LineIcons.cs" />
     <Compile Include="MainForm.cs" />
+    <Compile Include="ContentPickerDialog.cs" />
     <Compile Include="ManualPeerDialog.cs" />
     <Compile Include="ModernAlertDialog.cs" />
     <Compile Include="ModernScrollbar.cs" />
