@@ -192,6 +192,7 @@ namespace ONKOS.UI
             {
                 Size = new Size(34, 34),
                 Location = new Point(Math.Max(120, ClientSize.Width - 52), 17),
+                BackColor = _palette.WindowBg,
                 Cursor = Cursors.Hand,
                 TabStop = true
             };
@@ -209,6 +210,7 @@ namespace ONKOS.UI
             {
                 Size = new Size(34, 34),
                 Location = new Point(Math.Max(80, ClientSize.Width - 92), 17),
+                BackColor = _palette.WindowBg,
                 Cursor = Cursors.Hand,
                 TabStop = true
             };
@@ -263,7 +265,7 @@ namespace ONKOS.UI
             {
                 Dock = DockStyle.Fill,
                 Height = 8,
-                BackColor = _palette.SurfaceBg
+                BackColor = _palette.WindowBg
             };
             _pnlProgressTrack.Paint += OnProgressTrackPaint;
 
@@ -281,7 +283,7 @@ namespace ONKOS.UI
             _pnlDropZone = new DoubleBufferedPanel
             {
                 Dock = DockStyle.Fill,
-                BackColor = _palette.SurfaceBg,
+                BackColor = _palette.WindowBg,
                 Cursor = Cursors.Hand,
                 TabStop = true
             };
@@ -375,7 +377,7 @@ namespace ONKOS.UI
             pnlTopComposeActions.Controls.Add(_btnAddMoreBar);
             pnlTopComposeActions.Controls.Add(_lnkComposeViewQueue);
 
-            var pnlFilesHeader = new Panel { Dock = DockStyle.Top, Height = 26, Padding = new Padding(0, 6, 0, 0) };
+            var pnlFilesHeader = new Panel { Dock = DockStyle.Top, Height = 26, Padding = new Padding(0, 6, 0, 0), BackColor = _palette.WindowBg };
             var lblForSend = new Label
             {
                 Text = "Para enviar",
@@ -409,7 +411,8 @@ namespace ONKOS.UI
                 ForeColor = _palette.TextSecondary,
                 Dock = DockStyle.Top,
                 Height = 22,
-                Padding = new Padding(0, 6, 0, 0)
+                Padding = new Padding(0, 6, 0, 0),
+                BackColor = _palette.WindowBg
             };
 
             var pnlSearchWrap = new Panel
@@ -423,11 +426,14 @@ namespace ONKOS.UI
             _pnlSearchBox = new DoubleBufferedPanel
             {
                 Dock = DockStyle.Fill,
-                BackColor = _palette.SurfaceBg
+                BackColor = _palette.WindowBg
             };
             _pnlSearchBox.Paint += (s, e) =>
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var winBrush = new SolidBrush(_palette.WindowBg))
+                    e.Graphics.FillRectangle(winBrush, _pnlSearchBox.ClientRectangle);
+
                 var r = new RectangleF(0.5F, 0.5F, _pnlSearchBox.Width - 1F, _pnlSearchBox.Height - 1F);
                 using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 11F))
                 using (var b = new SolidBrush(_palette.SurfaceBg))
@@ -513,18 +519,32 @@ namespace ONKOS.UI
                 Visible = false
             };
 
-            var pnlBatchBanner = new Panel
+            var pnlBatchBanner = new DoubleBufferedPanel
             {
                 Dock = DockStyle.Top,
                 Height = 36,
-                BackColor = _palette.ElevatedSurfaceBg,
+                BackColor = _palette.WindowBg,
                 Padding = new Padding(12, 8, 12, 8)
+            };
+            pnlBatchBanner.Paint += (s, e) =>
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var winBrush = new SolidBrush(_palette.WindowBg))
+                    e.Graphics.FillRectangle(winBrush, pnlBatchBanner.ClientRectangle);
+
+                var r = new RectangleF(0.5F, 0.5F, pnlBatchBanner.Width - 1F, pnlBatchBanner.Height - 1F);
+                using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 10F))
+                using (var bg = new SolidBrush(_palette.ElevatedSurfaceBg))
+                {
+                    e.Graphics.FillPath(bg, gp);
+                }
             };
             _lblSendSummary = new Label
             {
                 Text = string.Empty,
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextPrimary,
+                BackColor = _palette.ElevatedSurfaceBg,
                 Dock = DockStyle.Left,
                 AutoSize = true
             };
@@ -532,6 +552,7 @@ namespace ONKOS.UI
             {
                 Text = "Nuevo envío",
                 Font = ThemeManager.SecondaryFont,
+                BackColor = _palette.ElevatedSurfaceBg,
                 LinkColor = _palette.AccentStart,
                 ActiveLinkColor = _palette.AccentEnd,
                 VisitedLinkColor = _palette.AccentStart,
@@ -542,7 +563,7 @@ namespace ONKOS.UI
             _lnkEditBatch.Click += (s, e) => ExitSendingViewToNewSend();
             pnlBatchBanner.Controls.AddRange(new Control[] { _lblSendSummary, _lnkEditBatch });
 
-            var pnlSendingHeader = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 8, 0, 0) };
+            var pnlSendingHeader = new Panel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 8, 0, 0), BackColor = _palette.WindowBg };
             var lblSendingLabel = new Label
             {
                 Text = "Cola de envío",
@@ -585,6 +606,7 @@ namespace ONKOS.UI
             {
                 Size = new Size(18, 18),
                 Location = new Point(18, 22),
+                BackColor = _palette.WindowBg,
                 Cursor = Cursors.Hand
             };
             _pnlLockBadge.Paint += (s, e) => LineIcons.DrawIcon(e.Graphics, LineIconKind.Lock, new Rectangle(1, 1, 16, 16), _palette.TextSecondary, 1.5F);
@@ -594,7 +616,8 @@ namespace ONKOS.UI
             _pnlServiceDot = new DoubleBufferedPanel
             {
                 Size = new Size(8, 8),
-                Location = new Point(42, 27)
+                Location = new Point(42, 27),
+                BackColor = _palette.WindowBg
             };
             _pnlServiceDot.Paint += OnServiceDotPaint;
 
@@ -603,6 +626,7 @@ namespace ONKOS.UI
                 Text = "Servicio activo",
                 Font = ThemeManager.SecondaryFont,
                 ForeColor = _palette.TextSecondary,
+                BackColor = _palette.WindowBg,
                 Location = new Point(54, 22),
                 AutoSize = true
             };
@@ -692,12 +716,15 @@ namespace ONKOS.UI
                 return;
 
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var winBrush = new SolidBrush(_palette.WindowBg))
+                e.Graphics.FillRectangle(winBrush, _pnlProgressTrack.ClientRectangle);
+
             int w = _pnlProgressTrack.Width;
             int h = _pnlProgressTrack.Height;
             if (w <= 2 || h <= 2)
                 return;
 
-            var trackRect = new RectangleF(0, 0, w, h);
+            var trackRect = new RectangleF(0.5F, 0.5F, w - 1F, h - 1F);
             float radius = h / 2F;
 
             using (GraphicsPath trackPath = ThemeManager.CreateRoundedRectangle(trackRect, radius))
@@ -712,8 +739,8 @@ namespace ONKOS.UI
             if (pct > 0)
             {
                 float fillW = Math.Max(radius * 2F, (w * pct) / 100F);
-                fillW = Math.Min(w, fillW);
-                var fillRect = new RectangleF(0, 0, fillW, h);
+                fillW = Math.Min(w - 1F, fillW);
+                var fillRect = new RectangleF(0.5F, 0.5F, fillW, h - 1F);
                 using (GraphicsPath fillPath = ThemeManager.CreateRoundedRectangle(fillRect, radius))
                 using (var grad = new LinearGradientBrush(
                     new RectangleF(0, 0, Math.Max(10F, fillW), Math.Max(4F, h)),
@@ -951,10 +978,13 @@ namespace ONKOS.UI
         private void OnDropZonePaint(object sender, PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var winBrush = new SolidBrush(_palette.WindowBg))
+                e.Graphics.FillRectangle(winBrush, _pnlDropZone.ClientRectangle);
+
             RectangleF r = new RectangleF(1, 1, _pnlDropZone.Width - 2, _pnlDropZone.Height - 2);
+            Color fill = _isDragHovering ? _palette.HoverSurfaceBg : _palette.SurfaceBg;
             using (GraphicsPath path = ThemeManager.CreateRoundedRectangle(r, 18F))
             {
-                Color fill = _isDragHovering ? _palette.HoverSurfaceBg : _palette.SurfaceBg;
                 using (var bg = new SolidBrush(fill))
                 {
                     e.Graphics.FillPath(bg, path);
@@ -992,24 +1022,38 @@ namespace ONKOS.UI
                 _palette.TextPrimary,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
+            string prefix = UiResources.DropPromptPrefix;
+            string linkText = _lnkChooseFolder != null ? _lnkChooseFolder.Text : UiResources.ChooseFolderLink;
+            Size prefixSize = TextRenderer.MeasureText(e.Graphics, prefix, ThemeManager.SecondaryFont, Size.Empty, TextFormatFlags.NoPadding);
+            Size linkSize = TextRenderer.MeasureText(e.Graphics, linkText, ThemeManager.SecondaryFont, Size.Empty, TextFormatFlags.NoPadding);
+            int totalLineW = prefixSize.Width + 4 + linkSize.Width;
+            int startX = cx - (totalLineW / 2);
+
             TextRenderer.DrawText(
                 e.Graphics,
-                UiResources.DropPromptPrefix,
+                prefix,
                 ThemeManager.SecondaryFont,
-                new Rectangle(20, cy + 16, _pnlDropZone.Width - 40, 22),
+                new Rectangle(startX, cy + 17, prefixSize.Width + 4, 20),
                 _palette.TextSecondary,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+
+            if (_lnkChooseFolder != null)
+            {
+                _lnkChooseFolder.BackColor = fill;
+                _lnkChooseFolder.Location = new Point(startX + prefixSize.Width + 4, cy + 19);
+            }
+            if (_lnkEmptyViewQueue != null)
+            {
+                _lnkEmptyViewQueue.BackColor = fill;
+                _lnkEmptyViewQueue.Location = new Point(cx - (_lnkEmptyViewQueue.Width / 2), cy + 52);
+            }
         }
 
         private void LayoutDropZoneControls()
         {
-            if (_pnlDropZone == null || _lnkChooseFolder == null)
+            if (_pnlDropZone == null)
                 return;
-            int cx = _pnlDropZone.Width / 2;
-            int cy = _pnlDropZone.Height / 2;
-            _lnkChooseFolder.Location = new Point(cx - (_lnkChooseFolder.Width / 2) + 52, cy + 17);
-            if (_lnkEmptyViewQueue != null)
-                _lnkEmptyViewQueue.Location = new Point(cx - (_lnkEmptyViewQueue.Width / 2), cy + 52);
+            _pnlDropZone.Invalidate();
         }
 
         private void OnMainFormKeyDown(object sender, KeyEventArgs e)
@@ -1381,6 +1425,7 @@ namespace ONKOS.UI
         private void RebuildFileCards()
         {
             Panel content = _scrollFiles.ContentPanel;
+            content.BackColor = _palette.WindowBg;
             content.SuspendLayout();
             DisposeAndClearControls(content);
 
@@ -1398,7 +1443,7 @@ namespace ONKOS.UI
                     Width = cardWidth,
                     Height = cardHeight,
                     Location = new Point(2, i * (cardHeight + gap)),
-                    BackColor = _palette.SurfaceBg,
+                    BackColor = _palette.WindowBg,
                     Cursor = Cursors.Default
                 };
 
@@ -1424,7 +1469,6 @@ namespace ONKOS.UI
                     if (_hoveredFileIndex == targetIdx && btnRemove.Visible == hovered)
                         return;
                     _hoveredFileIndex = targetIdx;
-                    card.BackColor = hovered ? _palette.ElevatedSurfaceBg : _palette.SurfaceBg;
                     btnRemove.Visible = hovered;
                     card.Invalidate();
                 };
@@ -1442,9 +1486,13 @@ namespace ONKOS.UI
                 {
                     bool isHovered = (_hoveredFileIndex == idx);
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var winBrush = new SolidBrush(_palette.WindowBg))
+                        e.Graphics.FillRectangle(winBrush, card.ClientRectangle);
+
+                    Color fillCol = isHovered ? _palette.ElevatedSurfaceBg : _palette.SurfaceBg;
                     var r = new RectangleF(0.5F, 0.5F, card.Width - 1F, card.Height - 1F);
                     using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
-                    using (var b = new SolidBrush(card.BackColor))
+                    using (var b = new SolidBrush(fillCol))
                     using (var p = new Pen(isHovered ? _palette.AccentStart : _palette.BorderSoft, 1F))
                     {
                         e.Graphics.FillPath(b, gp);
@@ -1581,6 +1629,7 @@ namespace ONKOS.UI
         private void RebuildPeerCards()
         {
             Panel content = _scrollPeers.ContentPanel;
+            content.BackColor = _palette.WindowBg;
             content.SuspendLayout();
             DisposeAndClearControls(content);
 
@@ -1607,7 +1656,7 @@ namespace ONKOS.UI
                     Width = cardWidth,
                     Height = 54,
                     Location = new Point(2, 0),
-                    BackColor = _palette.SurfaceBg,
+                    BackColor = _palette.WindowBg,
                     Cursor = hasFilterOrQuery ? Cursors.Default : Cursors.Hand
                 };
                 if (!hasFilterOrQuery)
@@ -1620,9 +1669,12 @@ namespace ONKOS.UI
                 emptyCard.Paint += (s, e) =>
                 {
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var winBrush = new SolidBrush(_palette.WindowBg))
+                        e.Graphics.FillRectangle(winBrush, emptyCard.ClientRectangle);
+
                     var r = new RectangleF(0.5F, 0.5F, emptyCard.Width - 1F, emptyCard.Height - 1F);
                     using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
-                    using (var b = new SolidBrush(emptyCard.BackColor))
+                    using (var b = new SolidBrush(_palette.SurfaceBg))
                     using (var p = new Pen(_palette.BorderSoft, 1F))
                     {
                         e.Graphics.FillPath(b, gp);
@@ -1655,7 +1707,7 @@ namespace ONKOS.UI
                     Width = cardWidth,
                     Height = cardHeight,
                     Location = new Point(2, i * (cardHeight + gap)),
-                    BackColor = _selectedPeerKeys.Contains(key) ? _palette.ElevatedSurfaceBg : _palette.SurfaceBg,
+                    BackColor = _palette.WindowBg,
                     Cursor = Cursors.Hand,
                     TabStop = true
                 };
@@ -1666,7 +1718,6 @@ namespace ONKOS.UI
                         _selectedPeerKeys.Remove(key);
                     else
                         _selectedPeerKeys.Add(key);
-                    card.BackColor = _selectedPeerKeys.Contains(key) ? _palette.ElevatedSurfaceBg : _palette.SurfaceBg;
                     card.Invalidate();
                     UpdateSendPillAppearance();
                 };
@@ -1687,9 +1738,13 @@ namespace ONKOS.UI
                 {
                     bool checkedState = _selectedPeerKeys.Contains(key);
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var winBrush = new SolidBrush(_palette.WindowBg))
+                        e.Graphics.FillRectangle(winBrush, card.ClientRectangle);
+
+                    Color fillCol = checkedState ? _palette.ElevatedSurfaceBg : _palette.SurfaceBg;
                     var r = new RectangleF(0.5F, 0.5F, card.Width - 1F, card.Height - 1F);
                     using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
-                    using (var b = new SolidBrush(card.BackColor))
+                    using (var b = new SolidBrush(fillCol))
                     using (var p = new Pen((checkedState || card.Focused) ? _palette.AccentStart : _palette.BorderSoft, (checkedState || card.Focused) ? 1.5F : 1F))
                     {
                         e.Graphics.FillPath(b, gp);
@@ -1763,6 +1818,7 @@ namespace ONKOS.UI
 
             string sig = string.Join(";", jobs.Select(j => $"{BuildJobKey(j)}:{j.State}:{_expandedQueueErrors.ContainsKey(BuildJobKey(j))}"));
             Panel content = _scrollQueue.ContentPanel;
+            content.BackColor = _palette.WindowBg;
 
             if (!forceRebuild && string.Equals(sig, _lastQueueSignature, StringComparison.Ordinal) && content.Controls.Count == jobs.Count)
             {
@@ -1799,7 +1855,7 @@ namespace ONKOS.UI
 
                 int cardHeight = isFailed ? (showTechDetail ? 116 : 86) : ((isRunning || isPaused) ? 76 : 58);
 
-                Color cardBg = isFailed
+                Color cardFillBg = isFailed
                     ? (isDarkTheme ? Color.FromArgb(46, 24, 28) : Color.FromArgb(255, 244, 245))
                     : _palette.SurfaceBg;
 
@@ -1808,7 +1864,7 @@ namespace ONKOS.UI
                     Width = cardWidth,
                     Height = cardHeight,
                     Location = new Point(2, yPos),
-                    BackColor = cardBg
+                    BackColor = _palette.WindowBg
                 };
 
                 var tag = new QueueCardTag
@@ -1901,14 +1957,9 @@ namespace ONKOS.UI
                         Text = "Reintentar",
                         Size = new Size(86, 26),
                         Location = new Point(card.Width - 100, 12),
-                        FlatStyle = FlatStyle.Flat,
-                        BackColor = _palette.ElevatedSurfaceBg,
-                        ForeColor = _palette.TextPrimary,
-                        Cursor = Cursors.Hand,
                         TabStop = true
                     };
-                    btnRetry.FlatAppearance.BorderSize = 1;
-                    btnRetry.FlatAppearance.BorderColor = _palette.BorderSoft;
+                    ThemeManager.ConfigureSmoothButton(btnRetry, _palette, ButtonVariant.Secondary, 8);
                     btnRetry.Click += (s, e) =>
                     {
                         if (!string.IsNullOrWhiteSpace(capturedJob.JobId))
@@ -1921,7 +1972,7 @@ namespace ONKOS.UI
                     {
                         Text = showTechDetail ? "ocultar detalle" : "ver detalle técnico",
                         Font = ThemeManager.SecondaryFont,
-                        BackColor = cardBg,
+                        BackColor = cardFillBg,
                         LinkColor = _palette.AccentStart,
                         ActiveLinkColor = _palette.AccentEnd,
                         VisitedLinkColor = _palette.AccentStart,
@@ -1955,9 +2006,16 @@ namespace ONKOS.UI
                     bool curTech = curTag != null && _expandedQueueErrors.ContainsKey(curTag.Key);
 
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var winBrush = new SolidBrush(_palette.WindowBg))
+                        e.Graphics.FillRectangle(winBrush, card.ClientRectangle);
+
+                    Color drawBg = curFailed
+                        ? (isDarkTheme ? Color.FromArgb(46, 24, 28) : Color.FromArgb(255, 244, 245))
+                        : _palette.SurfaceBg;
+
                     var r = new RectangleF(0.5F, 0.5F, card.Width - 1F, card.Height - 1F);
                     using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(r, 12F))
-                    using (var bg = new SolidBrush(card.BackColor))
+                    using (var bg = new SolidBrush(drawBg))
                     using (var border = new Pen(curApproval ? _palette.StatusWarning : (curFailed ? _palette.StatusError : _palette.BorderSoft), 1F))
                     {
                         e.Graphics.FillPath(bg, gp);
@@ -2413,11 +2471,11 @@ namespace ONKOS.UI
             ForeColor = _palette.TextPrimary;
             _pnlHeader.BackColor = _palette.WindowBg;
             _pnlActionProgress.BackColor = _palette.WindowBg;
-            _pnlProgressTrack.BackColor = _palette.SurfaceBg;
+            _pnlProgressTrack.BackColor = _palette.WindowBg;
             _lblProgressCaption.ForeColor = _palette.TextSecondary;
             _lblProgressStats.ForeColor = _palette.AccentStart;
             _pnlEmptyState.BackColor = _palette.WindowBg;
-            _pnlDropZone.BackColor = _palette.SurfaceBg;
+            _pnlDropZone.BackColor = _palette.WindowBg;
             _lnkChooseFolder.BackColor = _palette.SurfaceBg;
             _lnkChooseFolder.LinkColor = _palette.AccentStart;
             _lnkEmptyViewQueue.BackColor = _palette.SurfaceBg;
@@ -2427,7 +2485,7 @@ namespace ONKOS.UI
             _scrollFiles.BackColor = _palette.WindowBg;
             _pnlAreaChips.BackColor = _palette.WindowBg;
             _scrollPeers.BackColor = _palette.WindowBg;
-            _pnlSearchBox.BackColor = _palette.SurfaceBg;
+            _pnlSearchBox.BackColor = _palette.WindowBg;
             _txtPeerSearch.BackColor = _palette.SurfaceBg;
             _txtPeerSearch.ForeColor = _palette.TextPrimary;
             _lblSearchPlaceholder.BackColor = _palette.SurfaceBg;
