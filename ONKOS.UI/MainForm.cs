@@ -336,16 +336,7 @@ namespace ONKOS.UI
                 Cursor = Cursors.Hand,
                 TabStop = true
             };
-            _pnlLogoBtn.Paint += OnLogoButtonPaint;
-            _pnlLogoBtn.Click += (s, e) => OnLogoButtonClicked();
-            _pnlLogoBtn.KeyDown += (s, e) =>
-            {
-                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
-                {
-                    e.Handled = true;
-                    OnLogoButtonClicked();
-                }
-            };
+            _pnlLogoBtn.Visible = false;
 
             _lblUserName = new Label
             {
@@ -446,13 +437,11 @@ namespace ONKOS.UI
 
             var headerTip = new ToolTip();
             headerTip.SetToolTip(_pnlBackBtn, "Volver atrás");
-            headerTip.SetToolTip(_pnlLogoBtn, "Adjuntar archivos o volver al inicio");
             headerTip.SetToolTip(_pnlThemeBtn, "Cambiar entre tema claro y oscuro");
 
             _pnlHeader.Controls.AddRange(new Control[]
             {
                 _pnlBackBtn,
-                _pnlLogoBtn,
                 _lblUserName,
                 _lblUserArea,
                 _pnlThemeBtn,
@@ -862,16 +851,16 @@ namespace ONKOS.UI
             _pnlActionProgress = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 36,
+                Height = 44,
                 BackColor = _palette.WindowBg,
-                Padding = new Padding(0, 0, 0, 4)
+                Padding = new Padding(9, 5, 9, 5)
             };
 
             _pnlProgTop = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 16,
-                BackColor = _palette.WindowBg
+                Height = 17,
+                BackColor = Color.Transparent
             };
 
             _lblProgressCaption = new Label
@@ -898,10 +887,11 @@ namespace ONKOS.UI
             _pnlProgressTrack = new DoubleBufferedPanel
             {
                 Dock = DockStyle.Fill,
-                Height = 8,
-                BackColor = _palette.WindowBg
+                Height = 10,
+                BackColor = Color.Transparent
             };
             _pnlProgressTrack.Paint += OnProgressTrackPaint;
+            _pnlActionProgress.Paint += OnActionProgressPaint;
 
             _pnlActionProgress.Controls.Add(_pnlProgressTrack);
             _pnlActionProgress.Controls.Add(_pnlProgTop);
@@ -1199,17 +1189,31 @@ namespace ONKOS.UI
 
             if (showBack)
             {
-                _pnlLogoBtn.Location = new Point(56, 16);
-                _lblUserName.Location = new Point(98, 10);
-                _lblUserArea.Location = new Point(98, 34);
-            }
-            else
-            {
-                _pnlLogoBtn.Location = new Point(18, 16);
                 _lblUserName.Location = new Point(60, 10);
                 _lblUserArea.Location = new Point(60, 34);
             }
+            else
+            {
+                _lblUserName.Location = new Point(18, 10);
+                _lblUserArea.Location = new Point(18, 34);
+            }
             _pnlBackBtn.Invalidate();
+        }
+
+        private void OnActionProgressPaint(object sender, PaintEventArgs e)
+        {
+            if (_pnlActionProgress == null || _pnlActionProgress.Width <= 2 || _pnlActionProgress.Height <= 2)
+                return;
+
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            RectangleF bounds = new RectangleF(0.5F, 0.5F, _pnlActionProgress.Width - 1F, _pnlActionProgress.Height - 1F);
+            using (GraphicsPath path = ThemeManager.CreateRoundedRectangle(bounds, 11F))
+            using (var fill = new SolidBrush(_palette.ElevatedSurfaceBg))
+            using (var border = new Pen(_palette.BorderSoft, 1F))
+            {
+                e.Graphics.FillPath(fill, path);
+                e.Graphics.DrawPath(border, path);
+            }
         }
 
         private void OnProgressTrackPaint(object sender, PaintEventArgs e)
@@ -1231,7 +1235,7 @@ namespace ONKOS.UI
 
             using (GraphicsPath trackPath = ThemeManager.CreateRoundedRectangle(trackRect, radius))
             using (var trackBrush = new SolidBrush(_palette.SurfaceBg))
-            using (var borderPen = new Pen(_palette.BorderSoft, 1F))
+            using (var borderPen = new Pen(Color.FromArgb(110, _palette.BorderSoft), 0.8F))
             {
                 e.Graphics.FillPath(trackBrush, trackPath);
                 e.Graphics.DrawPath(borderPen, trackPath);
@@ -1242,8 +1246,8 @@ namespace ONKOS.UI
             {
                 float fillW = Math.Max(radius * 2F, (w * pct) / 100F);
                 fillW = Math.Min(w - 1F, fillW);
-                var fillRect = new RectangleF(0.5F, 0.5F, fillW, h - 1F);
-                using (GraphicsPath fillPath = ThemeManager.CreateRoundedRectangle(fillRect, radius))
+                var fillRect = new RectangleF(1F, 1F, Math.Max(1F, fillW - 1F), h - 2F);
+                using (GraphicsPath fillPath = ThemeManager.CreateRoundedRectangle(fillRect, Math.Max(1F, radius - 1F)))
                 using (var grad = new LinearGradientBrush(
                     new RectangleF(0, 0, Math.Max(10F, fillW), Math.Max(4F, h)),
                     _palette.AccentStart,
@@ -3252,7 +3256,6 @@ namespace ONKOS.UI
             ForeColor = _palette.TextPrimary;
             _pnlHeader.BackColor = _palette.WindowBg;
             _pnlBackBtn.BackColor = _palette.WindowBg;
-            _pnlLogoBtn.BackColor = _palette.WindowBg;
             _pnlThemeBtn.BackColor = _palette.WindowBg;
             _pnlBellBtn.BackColor = _palette.WindowBg;
             _pnlAvatarBtn.BackColor = _palette.WindowBg;
@@ -3326,10 +3329,10 @@ namespace ONKOS.UI
             LayoutChromeControls();
             SyncVisualState();
             _pnlBackBtn.Invalidate();
-            _pnlLogoBtn.Invalidate();
             _pnlThemeBtn.Invalidate();
             _pnlBellBtn.Invalidate();
             _pnlAvatarBtn.Invalidate();
+            _pnlActionProgress.Invalidate();
             _pnlProgressTrack.Invalidate();
             Invalidate(true);
         }
