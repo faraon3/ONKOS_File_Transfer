@@ -3127,6 +3127,3 @@ namespace ONKOS.UI
         private static extern bool DestroyIcon(IntPtr hIcon);
     }
 }
-```[cite: 7, 10, 11, 14, 15]
-
-Reemplaza **`ONKOS.UI\MainForm.cs`**, compila en `Release` y comprueba que al seleccionar varios archivos se muestran completos en su propia vista antes de pasar a **"Para quién"**[cite: 7, 11, 15]. ¿Te gusta cómo queda ahora esta separación en dos pasos?
