@@ -3452,30 +3452,6 @@ namespace ONKOS.UI
         [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IFileOpenDialog : IFileDialog
         {
-            new int Show([In] IntPtr hwndOwner);
-            new void SetFileTypes([In] uint cFileTypes, [In] IntPtr rgFilterSpec);
-            new void SetFileTypeIndex([In] uint iFileType);
-            new void GetFileTypeIndex(out uint piFileType);
-            new void Advise([In] IntPtr pfde, out uint pdwCookie);
-            new void Unadvise([In] uint dwCookie);
-            new void SetOptions([In] FOS fos);
-            new void GetOptions(out FOS pfos);
-            new void SetDefaultFolder([In] IShellItem psi);
-            new void SetFolder([In] IShellItem psi);
-            new void GetFolder(out IShellItem ppsi);
-            new void GetCurrentSelection(out IShellItem ppsi);
-            new void SetFileName([In, MarshalAs(UnmanagedType.LPWStr)] string pszName);
-            new void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string pszName);
-            new void SetTitle([In, MarshalAs(UnmanagedType.LPWStr)] string pszTitle);
-            new void SetOkButtonLabel([In, MarshalAs(UnmanagedType.LPWStr)] string pszText);
-            new void SetFileNameLabel([In, MarshalAs(UnmanagedType.LPWStr)] string pszLabel);
-            new void GetResult(out IShellItem ppsi);
-            new void AddPlace([In] IShellItem psi, int fdcp);
-            new void SetDefaultExtension([In, MarshalAs(UnmanagedType.LPWStr)] string pszDefaultExtension);
-            new void Close([In] int hr);
-            new void SetClientGuid([In] ref Guid guid);
-            new void ClearClientKeys();
-            new void SetFilter([In] IntPtr pFilter);
             void GetResults(out IShellItemArray ppenum);
             void GetSelectedItems(out IShellItemArray ppsai);
         }
