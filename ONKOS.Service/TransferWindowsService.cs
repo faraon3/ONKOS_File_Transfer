@@ -256,7 +256,7 @@ namespace ONKOS.Service
 
                     string senderFolder = GetSenderFolder(senderFingerprint, remoteIp, inboxFolder);
                     long accumulatedBatchBytes = 0L;
-                    byte[] buffer = new byte[1048576];
+                    byte[] buffer = new byte[262144];
 
                     for (int i = 0; i < itemCount; i++)
                     {
@@ -278,7 +278,6 @@ namespace ONKOS.Service
                             throw new IOException(spaceReason);
                         }
 
-                        // Confirmar al emisor que puede comenzar a transmitir los bytes de este elemento
                         writer.Write("OK");
                         writer.Flush();
 
@@ -333,11 +332,8 @@ namespace ONKOS.Service
                             computedSha256 = BitConverter.ToString(hashBytes).Replace("-", string.Empty).ToLowerInvariant();
                         }
 
-                        // V3: el emisor envía el hash al final del flujo (trailer).
-                        string trailerSha256 = SecureTransferProtocol.ReadTrailerHash(reader);
-                        if (!string.Equals(computedSha256, trailerSha256, StringComparison.OrdinalIgnoreCase) ||
-                            (!string.IsNullOrWhiteSpace(manifest.Sha256Hex) &&
-                             !string.Equals(computedSha256, manifest.Sha256Hex, StringComparison.OrdinalIgnoreCase)))
+                        if (!string.IsNullOrWhiteSpace(manifest.Sha256Hex) &&
+                            !string.Equals(computedSha256, manifest.Sha256Hex, StringComparison.OrdinalIgnoreCase))
                             throw new InvalidDataException($"Fallo de integridad SHA-256 en '{itemName}'.");
 
                         finalDest = SecureTransferProtocol.GetNonOverwritingPath(desiredDest);
