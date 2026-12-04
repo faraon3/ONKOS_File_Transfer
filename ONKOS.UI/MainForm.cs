@@ -41,6 +41,116 @@ namespace ONKOS.UI
             public LinkLabel LnkTech { get; set; }
         }
 
+        private sealed class ModernAvatarMenuRenderer : ToolStripProfessionalRenderer
+        {
+            private readonly ThemePalette _palette;
+
+            public ModernAvatarMenuRenderer(ThemePalette palette)
+                : base(new ModernAvatarColorTable(palette))
+            {
+                _palette = palette;
+                RoundedEdges = false;
+            }
+
+            protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                var rect = new RectangleF(0.5F, 0.5F, e.ToolStrip.Width - 1F, e.ToolStrip.Height - 1F);
+                using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(rect, 10F))
+                using (var brush = new SolidBrush(_palette.SurfaceBg))
+                using (var pen = new Pen(_palette.BorderSoft, 1F))
+                {
+                    e.Graphics.FillPath(brush, gp);
+                    e.Graphics.DrawPath(pen, gp);
+                }
+            }
+
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+            {
+                // El borde redondeado ya se dibuja en OnRenderToolStripBackground
+            }
+
+            protected override void OnRenderImageMargin(ToolStripRenderEventArgs e)
+            {
+                // Sin franja gris lateral de íconos
+            }
+
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                var itemRect = new RectangleF(4F, 1.5F, e.Item.Width - 8F, e.Item.Height - 3F);
+
+                if (e.Item.Selected && e.Item.Enabled)
+                {
+                    using (GraphicsPath gp = ThemeManager.CreateRoundedRectangle(itemRect, 7F))
+                    using (var brush = new SolidBrush(_palette.HoverSurfaceBg))
+                    using (var pen = new Pen(_palette.AccentStart, 1F))
+                    {
+                        e.Graphics.FillPath(brush, gp);
+                        e.Graphics.DrawPath(pen, gp);
+                    }
+                }
+                else
+                {
+                    using (var brush = new SolidBrush(_palette.SurfaceBg))
+                    {
+                        e.Graphics.FillRectangle(brush, e.Item.ContentRectangle.X, 0, e.Item.Width, e.Item.Height);
+                    }
+                }
+            }
+
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+            {
+                Color textColor = !e.Item.Enabled
+                    ? _palette.TextSecondary
+                    : (e.Item.Selected ? _palette.TextPrimary : _palette.TextPrimary);
+
+                var textRect = new Rectangle(
+                    14,
+                    e.TextRectangle.Y,
+                    Math.Max(40, e.Item.Width - 24),
+                    e.TextRectangle.Height);
+
+                TextRenderer.DrawText(
+                    e.Graphics,
+                    e.Text,
+                    e.TextFont,
+                    textRect,
+                    textColor,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            }
+
+            protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+            {
+                int y = e.Item.Height / 2;
+                using (var pen = new Pen(_palette.BorderSoft, 1F))
+                {
+                    e.Graphics.DrawLine(pen, 10, y, e.Item.Width - 10, y);
+                }
+            }
+
+            private sealed class ModernAvatarColorTable : ProfessionalColorTable
+            {
+                private readonly ThemePalette _palette;
+
+                public ModernAvatarColorTable(ThemePalette palette)
+                {
+                    _palette = palette;
+                    UseSystemColors = false;
+                }
+
+                public override Color ToolStripDropDownBackground => _palette.SurfaceBg;
+                public override Color MenuBorder => _palette.BorderSoft;
+                public override Color MenuItemBorder => Color.Transparent;
+                public override Color MenuItemSelected => _palette.HoverSurfaceBg;
+                public override Color MenuItemSelectedGradientBegin => _palette.HoverSurfaceBg;
+                public override Color MenuItemSelectedGradientEnd => _palette.HoverSurfaceBg;
+                public override Color ImageMarginGradientBegin => _palette.SurfaceBg;
+                public override Color ImageMarginGradientMiddle => _palette.SurfaceBg;
+                public override Color ImageMarginGradientEnd => _palette.SurfaceBg;
+            }
+        }
+
         private readonly LanDiscoveryService _discovery = new LanDiscoveryService();
         private readonly TransferQueueManager _queue = new TransferQueueManager();
         private readonly CancellationTokenSource _uiCts = new CancellationTokenSource();
@@ -203,10 +313,16 @@ namespace ONKOS.UI
                 AutoSize = true
             };
 
-            _avatarMenu = new ContextMenuStrip();
+            _avatarMenu = new ContextMenuStrip
+            {
+                ShowImageMargin = false,
+                AutoSize = true,
+                Renderer = new ModernAvatarMenuRenderer(_palette)
+            };
             _avatarMenu.Items.Add("Abrir recibidos", null, (s, e) => OpenInboxFolder());
             _avatarMenu.Items.Add("Mi perfil", null, (s, e) => OpenProfileWizard());
             _avatarMenu.Items.Add("Alternar tema claro / oscuro", null, (s, e) => ToggleLightDarkTheme());
+            _avatarMenu.Items.Add(new ToolStripSeparator());
             _avatarMenu.Items.Add("Configuración", null, (s, e) => OpenSettings());
             _avatarMenu.Items.Add("Ayuda", null, (s, e) => ShowHelpDialog());
 
@@ -224,9 +340,14 @@ namespace ONKOS.UI
             _pnlAvatarBtn.KeyDown += (s, e) =>
             {
                 if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
-                    _avatarMenu.Show(_pnlAvatarBtn, new Point(0, _pnlAvatarBtn.Height + 6));
+                    _avatarMenu.Show(_pnlAvatarBtn, new Point(_pnlAvatarBtn.Width - _avatarMenu.PreferredSize.Width, _pnlAvatarBtn.Height + 6));
             };
-            _pnlAvatarBtn.Click += (s, e) => _avatarMenu.Show(_pnlAvatarBtn, new Point(0, _pnlAvatarBtn.Height + 6));
+            _pnlAvatarBtn.Click += (s, e) =>
+            {
+                int menuW = Math.Max(175, _avatarMenu.PreferredSize.Width);
+                int xPos = Math.Min(0, _pnlAvatarBtn.Width - menuW);
+                _avatarMenu.Show(_pnlAvatarBtn, new Point(xPos, _pnlAvatarBtn.Height + 6));
+            };
 
             _pnlBellBtn = new DoubleBufferedPanel
             {
@@ -727,7 +848,11 @@ namespace ONKOS.UI
             _pnlFooter.Controls.Add(_pnlActionProgress);
 
             // Bandeja del sistema
-            _trayMenu = new ContextMenuStrip();
+            _trayMenu = new ContextMenuStrip
+            {
+                ShowImageMargin = false,
+                Renderer = new ModernAvatarMenuRenderer(_palette)
+            };
             _trayMenu.Items.Add("Abrir " + UiResources.AppTitle, null, (s, e) => BringToFrontFromSecondInstance());
             _trayMenu.Items.Add("Abrir recibidos", null, (s, e) => OpenInboxFolder());
             _trayMenu.Items.Add("Actividad", null, (s, e) => OpenActivityWindow("Recibidos"));
@@ -1126,6 +1251,7 @@ namespace ONKOS.UI
         private void OnAvatarPaint(object sender, PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             using (var winBrush = new SolidBrush(_palette.WindowBg))
                 e.Graphics.FillRectangle(winBrush, _pnlAvatarBtn.ClientRectangle);
 
@@ -1136,14 +1262,19 @@ namespace ONKOS.UI
                 e.Graphics.FillEllipse(brush, rect);
                 e.Graphics.DrawEllipse(pen, rect);
             }
+
             string initials = GetInitials(_localProfile != null ? _localProfile.FullName : UiResources.AppTitle);
+            Size textSize = TextRenderer.MeasureText(e.Graphics, initials, ThemeManager.AvatarFont, Size.Empty, TextFormatFlags.NoPadding);
+            float tx = rect.X + (rect.Width - textSize.Width) / 2F;
+            float ty = rect.Y + (rect.Height - textSize.Height) / 2F;
+
             TextRenderer.DrawText(
                 e.Graphics,
                 initials,
                 ThemeManager.AvatarFont,
-                Rectangle.Round(rect),
+                new Point((int)Math.Round(tx), (int)Math.Round(ty)),
                 _palette.TextPrimary,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                TextFormatFlags.NoPadding);
         }
 
         private void OnServiceDotPaint(object sender, PaintEventArgs e)
@@ -2745,6 +2876,10 @@ namespace ONKOS.UI
             _pnlThemeBtn.BackColor = _palette.WindowBg;
             _pnlBellBtn.BackColor = _palette.WindowBg;
             _pnlAvatarBtn.BackColor = _palette.WindowBg;
+            if (_avatarMenu != null)
+                _avatarMenu.Renderer = new ModernAvatarMenuRenderer(_palette);
+            if (_trayMenu != null)
+                _trayMenu.Renderer = new ModernAvatarMenuRenderer(_palette);
             _pnlActionProgress.BackColor = _palette.WindowBg;
             _pnlProgressTrack.BackColor = _palette.WindowBg;
             _lblProgressCaption.ForeColor = _palette.TextSecondary;
