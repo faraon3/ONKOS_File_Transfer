@@ -40,7 +40,8 @@ namespace ONKOS.Core.Storage
             Directory.CreateDirectory(InboxDirectory);
 
             ApplySecurityDirectoryAcl(SecurityDirectory);
-            ApplyInboxDirectoryAcl(InboxDirectory);
+            // Inbox ACL is provisioned by the elevated installer. The LocalService
+            // receiver must never attempt to rewrite ACLs on the user's Documents folder.
         }
 
         public static void EnsureBaseAndLogsFolders()
@@ -58,7 +59,7 @@ namespace ONKOS.Core.Storage
                 : Path.GetFullPath(folderPath.Trim());
 
             Directory.CreateDirectory(target);
-            ApplyInboxDirectoryAcl(target);
+            // Permissions are managed by the elevated installer, not by the UI/service.
 
             try
             {
@@ -178,54 +179,11 @@ namespace ONKOS.Core.Storage
 
         public static void ApplyInboxDirectoryAcl(string directoryPath)
         {
-            if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
-                return;
-
-            var dirInfo = new DirectoryInfo(directoryPath);
-            var acl = new DirectorySecurity();
-            // Protect the ONKOS root from accidental removal while allowing normal
-            // file/folder management inside it through inherited child permissions.
-            acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-
-            var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-            var adminsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-            var localServiceSid = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
-            var usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-
-            InheritanceFlags inheritFlags = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
-            acl.AddAccessRule(new FileSystemAccessRule(systemSid, FileSystemRights.FullControl, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
-            acl.AddAccessRule(new FileSystemAccessRule(adminsSid, FileSystemRights.FullControl, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
-            acl.AddAccessRule(new FileSystemAccessRule(localServiceSid, FileSystemRights.Modify, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
-
-            // Users can list/open the root and create new items in it, but do not
-            // receive Modify/Delete rights on the root directory itself.
-            FileSystemRights rootCreateRights =
-                FileSystemRights.ReadAndExecute |
-                FileSystemRights.CreateFiles |
-                FileSystemRights.CreateDirectories |
-                FileSystemRights.WriteAttributes |
-                FileSystemRights.WriteExtendedAttributes |
-                FileSystemRights.Synchronize;
-            acl.AddAccessRule(new FileSystemAccessRule(usersSid, rootCreateRights, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow));
-
-            // Items beneath the root inherit Modify, so users can rename and delete
-            // received files/folders without being granted Modify on the root itself.
-            acl.AddAccessRule(new FileSystemAccessRule(
-                usersSid,
-                FileSystemRights.Modify,
-                inheritFlags,
-                PropagationFlags.InheritOnly,
-                AccessControlType.Allow));
-
-            // Explicitly deny deleting the root directory itself; this rule is not inherited.
-            acl.AddAccessRule(new FileSystemAccessRule(
-                usersSid,
-                FileSystemRights.Delete,
-                InheritanceFlags.None,
-                PropagationFlags.None,
-                AccessControlType.Deny));
-
-            dirInfo.SetAccessControl(acl);
+            // Intentionally left as a no-op.
+            // The receiver runs as NT AUTHORITY\\LocalService and does not have
+            // WRITE_DAC on CommonDocuments. The elevated installer applies the ACL
+            // once using icacls.exe. Reapplying it here caused UnauthorizedAccessException
+            // and prevented the receiving service from starting.
         }
     }
 }

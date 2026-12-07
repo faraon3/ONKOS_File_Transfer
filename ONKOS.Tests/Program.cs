@@ -112,6 +112,8 @@ namespace ONKOS.Tests
                     "ONKOS Transfer");
                 if (!string.Equals(PathAndAclHelper.DefaultInboxFolder, expectedInbox, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("La carpeta de recibidos no apunta a Documentos públicos\\ONKOS Transfer.");
+                // Inbox ACLs are intentionally provisioned by the elevated installer;
+                // the LocalService receiver must only create/write files at runtime.
 
                 // 3c. Política de confianza automática: los equipos ONKOS nuevos se autorizan
                 // al presentar una identidad TLS válida; los rechazados siguen bloqueados.
