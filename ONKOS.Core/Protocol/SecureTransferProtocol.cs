@@ -45,9 +45,9 @@ namespace ONKOS.Core.Protocol
 
         public static SslProtocols GetSupportedTlsProtocols()
         {
-            if (DeviceIdentityStore.IsWindows7OrOlder())
-                throw new PlatformNotSupportedException("Windows 7 o anterior no está habilitado para TLS 1.2 seguro en ONKOS File Transfer 2.0.");
-
+            // Use the same secure TLS policy on every supported Windows release.
+            // Windows 7 SP1 needs current Schannel/.NET updates for TLS 1.2. If they
+            // are missing, the handshake fails securely instead of downgrading.
 #pragma warning disable CS0618
             return SslProtocols.Tls12;
 #pragma warning restore CS0618
