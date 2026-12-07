@@ -219,6 +219,8 @@ namespace ONKOS.Service
         {
             string partPath = null;
             string senderFolder = null;
+            string senderFingerprint = "SIN_HUELLA_" + remoteIp;
+            string senderLabel = remoteIp;
             var receivedItemNames = new System.Collections.Generic.List<string>();
             string itemName = "Elemento recibido";
             long recordedSize = 0L;
@@ -236,7 +238,7 @@ namespace ONKOS.Service
                     sslStream.ReadTimeout = ioTimeout;
                     sslStream.WriteTimeout = ioTimeout;
 
-                    string senderFingerprint = SecureTransferProtocol.GetRemoteFingerprintSha256(sslStream);
+                    senderFingerprint = SecureTransferProtocol.GetRemoteFingerprintSha256(sslStream);
                     if (string.IsNullOrWhiteSpace(senderFingerprint))
                         senderFingerprint = "SIN_HUELLA_" + remoteIp;
 
@@ -252,7 +254,7 @@ namespace ONKOS.Service
                         out itemCount,
                         _limits);
 
-                    string senderLabel = string.IsNullOrWhiteSpace(senderArea)
+                    senderLabel = string.IsNullOrWhiteSpace(senderArea)
                         ? $"{senderName} ({remoteIp})"
                         : $"{senderName} — {senderArea} ({remoteIp})";
 
@@ -429,27 +431,9 @@ namespace ONKOS.Service
                         ServiceNotifier.WriteEvent(
                             EventLogEntryType.Information,
                             "Service.Receive",
-                            $"Recibido '{recordedName}' ({recordedItemSize} bytes) desde {senderLabel}. SHA-256: {computedSha256}");
+                            $"Recibido '{recordedName}' ({recordedItemSize} bytes) desde {senderLabel}. Ruta: {recordedPath}. SHA-256: {computedSha256}");
                     }
 
-                    if (receivedItemNames.Count > 0 && !string.IsNullOrWhiteSpace(senderFolder))
-                    {
-                        string namesSummary = string.Join(", ", receivedItemNames.Take(5));
-                        if (receivedItemNames.Count > 5)
-                            namesSummary += $" y {receivedItemNames.Count - 5} más";
-
-                        string notificationTitle = receivedItemNames.Count == 1
-                            ? "Archivo recibido"
-                            : $"{receivedItemNames.Count} archivos recibidos";
-
-                        NotificationCenterStore.PublishGrouped(
-                            NotificationCategory.Received,
-                            "recv-" + senderFingerprint + "-" + Guid.NewGuid().ToString("N"),
-                            notificationTitle,
-                            senderLabel,
-                            namesSummary,
-                            senderFolder);
-                    }
                 }
             }
             catch (AuthenticationException authEx)
@@ -492,6 +476,36 @@ namespace ONKOS.Service
                 else
                 {
                     FileLogger.Instance.Warn("Service.Receive", $"Conexión rechazada o fallida desde {remoteIp}: {ex.Message}");
+                }
+            }
+            finally
+            {
+                // Publish a single receipt notification for the whole batch, even if
+                // a later item fails after earlier files have already been saved.
+                if (receivedItemNames.Count > 0 && !string.IsNullOrWhiteSpace(senderFolder))
+                {
+                    try
+                    {
+                        string namesSummary = string.Join(", ", receivedItemNames.Take(5));
+                        if (receivedItemNames.Count > 5)
+                            namesSummary += $" y {receivedItemNames.Count - 5} más";
+
+                        string notificationTitle = receivedItemNames.Count == 1
+                            ? "Archivo recibido"
+                            : $"{receivedItemNames.Count} archivos recibidos";
+
+                        NotificationCenterStore.PublishGrouped(
+                            NotificationCategory.Received,
+                            "recv-" + senderFingerprint + "-" + Guid.NewGuid().ToString("N"),
+                            notificationTitle,
+                            senderLabel,
+                            namesSummary,
+                            senderFolder);
+                    }
+                    catch (Exception notificationEx)
+                    {
+                        FileLogger.Instance.Warn("Service.Notification", "No se pudo publicar la notificación de recepción: " + notificationEx.Message);
+                    }
                 }
             }
         }
