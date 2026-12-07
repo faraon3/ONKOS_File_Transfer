@@ -61,7 +61,6 @@ namespace ONKOS.Core.Security
         public static string KnownTargetsPath =>
             Path.Combine(DeviceIdentityStore.SecurityDirectory, "destinos_conocidos.dat");
 
-        public static event Action<AuthorizedPeerRecord> PendingRequestReceived;
 
         private static IDisposable AcquireSharedMutex()
         {
