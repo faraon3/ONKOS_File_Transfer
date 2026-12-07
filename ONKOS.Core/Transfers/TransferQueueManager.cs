@@ -738,7 +738,10 @@ namespace ONKOS.Core.Transfers
 
                     string remoteFp = SecureTransferProtocol.GetRemoteFingerprintSha256(ssl);
                     string tofuWarning;
-                    PeerAuthorizationStore.VerifyOrTrustOutgoingTarget(lead.TargetIp, lead.TargetName, remoteFp, out tofuWarning);
+                    if (!PeerAuthorizationStore.VerifyOrTrustOutgoingTarget(lead.TargetIp, lead.TargetName, remoteFp, out tofuWarning))
+                        throw new System.Security.SecurityException(string.IsNullOrWhiteSpace(tofuWarning)
+                            ? "No se pudo verificar la identidad del equipo destino."
+                            : tofuWarning);
 
                     using (var writer = new BinaryWriter(ssl, Encoding.UTF8, leaveOpen: true))
                     using (var reader = new BinaryReader(ssl, Encoding.UTF8, leaveOpen: true))
@@ -759,7 +762,7 @@ namespace ONKOS.Core.Transfers
                             long totalBytes = job.TotalBytes > 0L ? job.TotalBytes : job.SizeBytes;
                             job.TotalBytes = totalBytes;
 
-                            string wireName = job.IsPreparedZip ? (job.DisplayName + ".zip") : job.DisplayName;
+                            string wireName = SecureTransferProtocol.BuildWireFileName(job.DisplayName, job.IsPreparedZip);
                             string safeRel = SecureTransferProtocol.NormalizeAndValidateRelativePath(wireName, _limits);
 
                             var item = new ManifestItem

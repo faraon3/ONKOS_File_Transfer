@@ -216,6 +216,14 @@ namespace ONKOS.Core.Protocol
             }
         }
 
+        public static string BuildWireFileName(string displayName, bool isFolderPackage)
+        {
+            string cleanName = Path.GetFileName((displayName ?? string.Empty).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            if (string.IsNullOrWhiteSpace(cleanName))
+                cleanName = "Elemento";
+            return isFolderPackage ? cleanName + ".onkosfolder" : cleanName;
+        }
+
         public static void WriteHeader(BinaryWriter writer, string senderName, string senderArea, string machineName, int itemCount)
         {
             writer.Write(ProtocolMagic);

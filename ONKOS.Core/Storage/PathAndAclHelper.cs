@@ -112,9 +112,10 @@ namespace ONKOS.Core.Storage
 
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
-                return true;
+                reason = "No se pudo comprobar el espacio disponible: " + ex.Message;
+                return false;
             }
         }
 
