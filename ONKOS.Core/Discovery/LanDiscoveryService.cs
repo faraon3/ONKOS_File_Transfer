@@ -394,20 +394,29 @@ namespace ONKOS.Core.Discovery
                         break;
 
                     UdpReceiveResult res = await listener.ReceiveAsync().ConfigureAwait(false);
-                    string text = Encoding.UTF8.GetString(res.Buffer);
-                    string[] parts = text.Split('|');
-                    if (parts.Length < 4 || !string.Equals(parts[0], MagicPrefix, StringComparison.Ordinal))
+                    if (res.Buffer == null || res.Buffer.Length == 0 || res.Buffer.Length > 1024 ||
+                        res.RemoteEndPoint == null || res.RemoteEndPoint.Address == null ||
+                        res.RemoteEndPoint.Address.AddressFamily != AddressFamily.InterNetwork)
                         continue;
 
-                    string fp = parts.Length > 1 ? parts[1].Trim() : string.Empty;
-                    string name = parts.Length > 2 ? parts[2].Trim() : string.Empty;
-                    string area = parts.Length > 3 ? parts[3].Trim() : string.Empty;
-                    string machine = parts.Length > 4 ? parts[4].Trim() : string.Empty;
+                    string text = Encoding.UTF8.GetString(res.Buffer);
+                    string[] parts = text.Split('|');
+                    if (parts.Length != 5 || !string.Equals(parts[0], MagicPrefix, StringComparison.Ordinal))
+                        continue;
 
-                    string sourceIp = (res.RemoteEndPoint != null && res.RemoteEndPoint.Address != null)
-                        ? res.RemoteEndPoint.Address.ToString()
-                        : string.Empty;
+                    string fp = parts[1].Trim();
+                    string name = parts[2].Trim();
+                    string area = parts[3].Trim();
+                    string machine = parts[4].Trim();
 
+                    // UDP discovery is unauthenticated; reject malformed announcements and
+                    // require a well-formed certificate fingerprint before showing a peer.
+                    if (!PeerAuthorizationStore.IsValidSha256Fingerprint(fp) ||
+                        string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(machine) ||
+                        name.Length > 128 || area.Length > 128 || machine.Length > 128)
+                        continue;
+
+                    string sourceIp = res.RemoteEndPoint.Address.ToString();
                     UpsertPeer(name, area, sourceIp, machine, fp);
                 }
                 catch (ObjectDisposedException)

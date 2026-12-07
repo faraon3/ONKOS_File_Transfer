@@ -134,7 +134,9 @@ namespace ONKOS.Service
                 {
                     TcpClient client = await _listener.AcceptTcpClientAsync().ConfigureAwait(false);
                     client.NoDelay = true;
-                    _ = Task.Run(() => HandleClientWithLimitsAsync(client, token), token);
+                    // Always run the handler so a just-accepted socket is closed even if
+                    // the service token is cancelled before the worker gets scheduled.
+                    _ = Task.Run(() => HandleClientWithLimitsAsync(client, token));
                 }
                 catch (ObjectDisposedException)
                 {
@@ -185,6 +187,15 @@ namespace ONKOS.Service
             }
             catch (OperationCanceledException)
             {
+                client.Close();
+            }
+            catch (ObjectDisposedException)
+            {
+                client.Close();
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Instance.Warn("Service.Connection", $"Error controlado atendiendo conexión desde {remoteIp} ({ex.GetType().Name}: {ex.Message}).");
                 client.Close();
             }
             finally
