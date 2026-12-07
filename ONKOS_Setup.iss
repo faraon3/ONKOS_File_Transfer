@@ -45,15 +45,13 @@ Source: "ONKOSFileTransfer\recibidos.ico"; DestDir: "{app}"; Flags: ignoreversio
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\onkos.ico"
 Name: "{group}\Carpeta Archivos Recibidos ONKOS"; Filename: "{commonappdata}\ONKOS\Inbox"; IconFilename: "{app}\recibidos.ico"
 Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\onkos.ico"; Tasks: desktopicon
+Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\onkos.ico"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Crear acceso directo en el &Escritorio"; GroupDescription: "Accesos directos adicionales:"
 
 [Run]
 Filename: "icacls.exe"; Parameters: """{commonappdata}\ONKOS\security"" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-19:(OI)(CI)M *S-1-5-32-545:(OI)(CI)RX"; Flags: runhidden
-Filename: "sc.exe"; Parameters: "stop {#MyServiceName}"; Flags: runhidden
-Filename: "sc.exe"; Parameters: "delete {#MyServiceName}"; Flags: runhidden
 Filename: "sc.exe"; Parameters: "create {#MyServiceName} binPath= ""{app}\Servicio\{#MyServiceExeName}"" obj= ""NT AUTHORITY\LocalService"" start= delayed-auto DisplayName= ""ONKOS Transfer Service"""; Flags: runhidden
 Filename: "sc.exe"; Parameters: "description {#MyServiceName} ""Servicio local cifrado (TLS 1.2) de recepción de archivos de ONKOS en puerto TCP 5050."""; Flags: runhidden
 Filename: "sc.exe"; Parameters: "failure {#MyServiceName} reset= 86400 actions= restart/5000/restart/5000/restart/5000"; Flags: runhidden
@@ -76,9 +74,25 @@ Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""ONKO
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
+  Attempt: Integer;
 begin
   Result := '';
+
   Exec('taskkill.exe', '/F /IM ONKOSFileTransfer.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('sc.exe', 'stop ONKOSTransferService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM ONKOS.TransferService.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('sc.exe', 'delete ONKOSTransferService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+
+  { Wait until the Service Control Manager releases a deleted service.
+    Creating it immediately after sc delete can fail with ERROR_SERVICE_MARKED_FOR_DELETE. }
+  for Attempt := 1 to 20 do
+  begin
+    Exec('sc.exe', 'query ONKOSTransferService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    if ResultCode = 1060 then
+      Break;
+    Sleep(500);
+  end;
+
+  if ResultCode <> 1060 then
+    Result := 'No se pudo liberar el servicio ONKOS anterior. Reinicia Windows e intenta instalar nuevamente.';
 end;
