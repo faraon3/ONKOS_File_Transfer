@@ -362,7 +362,7 @@ namespace ONKOS.UI
             {
                 var lblEmpty = new Label
                 {
-                    Text = "No hay equipos registrados todavía (todos los equipos de la red se aceptan automáticamente).",
+                    Text = "No hay equipos registrados ni solicitudes pendientes.",
                     Font = ThemeManager.SecondaryFont,
                     ForeColor = _palette.TextSecondary,
                     AutoSize = true,
@@ -430,6 +430,12 @@ namespace ONKOS.UI
                         statusText = "Bloqueado";
                         stColor = _palette.StatusError;
                         iconKind = LineIconKind.ErrorCircle;
+                    }
+                    else if (captured.Status == PeerTrustStatus.Pending)
+                    {
+                        statusText = "Pendiente de aprobación";
+                        stColor = _palette.StatusWarning;
+                        iconKind = LineIconKind.PauseIcon;
                     }
                     else
                     {

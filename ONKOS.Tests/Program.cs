@@ -63,6 +63,23 @@ namespace ONKOS.Tests
                     throw new InvalidOperationException("Falló la normalización de huella SHA-256.");
                 }
 
+                // 3b. Reglas de confianza: equipos desconocidos quedan pendientes.
+                if (PeerAuthorizationStore.ToTrustState(null) != PeerTrustState.Pending ||
+                    PeerAuthorizationStore.ToTrustState(PeerTrustStatus.Pending) != PeerTrustState.Pending ||
+                    PeerAuthorizationStore.ToTrustState(PeerTrustStatus.Rejected) != PeerTrustState.Rejected ||
+                    PeerAuthorizationStore.ToTrustState(PeerTrustStatus.Approved) != PeerTrustState.Approved)
+                    throw new InvalidOperationException("Falló la evaluación del estado de confianza.");
+
+                string validFingerprint = new string('A', 64);
+                if (!PeerAuthorizationStore.IsValidSha256Fingerprint(validFingerprint) ||
+                    PeerAuthorizationStore.IsValidSha256Fingerprint("AA:BB:CC:DD"))
+                    throw new InvalidOperationException("Falló la validación estricta de huella SHA-256.");
+
+                // 3c. Los paquetes de carpetas deben usar la extensión que espera el receptor.
+                if (SecureTransferProtocol.BuildWireFileName("Documentos", true) != "Documentos.onkosfolder" ||
+                    SecureTransferProtocol.BuildWireFileName("informe.pdf", false) != "informe.pdf")
+                    throw new InvalidOperationException("Falló la construcción del nombre de envío.");
+
                 // 4. Caché de tamaño y cola
                 PathSizeSummary sizeSum = PathSizeCache.GetOrComputeAsync(sampleFile, CancellationToken.None).GetAwaiter().GetResult();
                 if (sizeSum.FileCount != 1 || sizeSum.TotalBytes <= 0)
