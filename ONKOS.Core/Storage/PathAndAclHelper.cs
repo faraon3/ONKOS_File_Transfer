@@ -180,7 +180,7 @@ namespace ONKOS.Core.Storage
         public static void ApplyInboxDirectoryAcl(string directoryPath)
         {
             // Intentionally left as a no-op.
-            // The receiver runs as NT AUTHORITY\\LocalService and does not have
+            // The receiver runs as NT AUTHORITY\LocalService and does not have
             // WRITE_DAC on CommonDocuments. The elevated installer applies the ACL
             // once using icacls.exe. Reapplying it here caused UnauthorizedAccessException
             // and prevented the receiving service from starting.
