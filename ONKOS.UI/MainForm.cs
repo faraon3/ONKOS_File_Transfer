@@ -184,6 +184,7 @@ namespace ONKOS.UI
         private long _cachedSelectionBytes;
         private int _lastSeenUnseenCount = -1;
         private string _lastShownNotificationId;
+        private bool _allowExit;
         private string _activeAreaFilter = "Todos";
         private bool _isSendingMode;
         private bool _isRecipientStep;
@@ -1000,6 +1001,12 @@ namespace ONKOS.UI
             _trayMenu.Items.Add("Actividad", null, (s, e) => OpenActivityWindow("Recibidos"));
             _trayMenu.Items.Add("Alternar tema claro / oscuro", null, (s, e) => ToggleLightDarkTheme());
             _trayMenu.Items.Add("Configuración", null, (s, e) => OpenSettings());
+            _trayMenu.Items.Add(new ToolStripSeparator());
+            _trayMenu.Items.Add("Salir de ONKOS", null, (s, e) =>
+            {
+                _allowExit = true;
+                Close();
+            });
 
             _trayIcon = new NotifyIcon
             {
@@ -1026,6 +1033,7 @@ namespace ONKOS.UI
             DragDrop += OnDragDrop;
             Resize += (s, e) => LayoutChromeControls();
             Load += OnMainFormLoad;
+            FormClosing += OnMainFormClosing;
             FormClosed += OnMainFormClosed;
 
             Controls.Add(_pnlEmptyState);
@@ -1648,12 +1656,44 @@ namespace ONKOS.UI
             RefreshPeersAndAreas();
 
             List<NotificationRecord> existingUnread = NotificationCenterStore.GetAll(onlyUnread: true);
-            if (existingUnread.Count > 0 && existingUnread[0] != null)
-                _lastShownNotificationId = existingUnread[0].Id;
+            NotificationRecord latestUnread = existingUnread.FirstOrDefault();
+            if (latestUnread != null &&
+                (DateTime.Now - latestUnread.TimestampLocal) > TimeSpan.FromMinutes(10))
+            {
+                // Suppress stale notifications, but deliver recent receipts that arrived
+                // while the user session/notification agent was not yet running.
+                _lastShownNotificationId = latestUnread.Id;
+            }
+            else
+            {
+                _lastShownNotificationId = string.Empty;
+            }
 
-            RefreshActivityBadge(showToastForNew: false);
+            RefreshActivityBadge(showToastForNew: true);
             _fadeTimer.Start();
             _liveSyncTimer.Start();
+        }
+
+        private void OnMainFormClosing(object sender, FormClosingEventArgs e)
+        {
+            if (_allowExit || e.CloseReason != CloseReason.UserClosing)
+                return;
+
+            // Keep the receiver notification agent alive when the user closes the
+            // main window. Exit remains available explicitly from the tray menu.
+            e.Cancel = true;
+            Hide();
+            try
+            {
+                _trayIcon.ShowBalloonTip(
+                    2500,
+                    UiResources.AppTitle,
+                    "ONKOS seguirá activo en la bandeja y continuará recibiendo archivos.",
+                    ToolTipIcon.Info);
+            }
+            catch
+            {
+            }
         }
 
         private void OnMainFormClosed(object sender, FormClosedEventArgs e)
