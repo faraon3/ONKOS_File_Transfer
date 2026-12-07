@@ -218,6 +218,8 @@ namespace ONKOS.Service
         private async Task ProcessAuthenticatedClientAsync(TcpClient client, string remoteIp, CancellationToken token)
         {
             string partPath = null;
+            string senderFolder = null;
+            var receivedItemNames = new System.Collections.Generic.List<string>();
             string itemName = "Elemento recibido";
             long recordedSize = 0L;
             bool transferStarted = false;
@@ -295,10 +297,8 @@ namespace ONKOS.Service
                     if (!AppSettingsStore.TryEnsureInboxReady(out inboxFolder, out inboxError))
                         throw new IOException(inboxError);
 
-                    string senderFolder = null;
                     long accumulatedBatchBytes = 0L;
                     byte[] buffer = new byte[262144];
-                    var receivedItemNames = new System.Collections.Generic.List<string>();
 
                     for (int i = 0; i < itemCount; i++)
                     {
@@ -455,11 +455,15 @@ namespace ONKOS.Service
             catch (AuthenticationException authEx)
             {
                 CleanupPartialFile(partPath);
+                if (receivedItemNames.Count == 0)
+                    CleanupEmptySenderFolder(senderFolder);
                 FileLogger.Instance.Warn("Service.TLS", $"Fallo de autenticación TLS desde {remoteIp}: {authEx.Message}");
             }
             catch (Exception ex)
             {
                 CleanupPartialFile(partPath);
+                if (receivedItemNames.Count == 0)
+                    CleanupEmptySenderFolder(senderFolder);
                 if (transferStarted)
                 {
                     TransferHistoryStore.AppendEntry(
@@ -549,6 +553,28 @@ namespace ONKOS.Service
                     FileLogger.Instance.Warn("Service.Receive", $"No se pudo limpiar extracción incompleta ({cleanupEx.Message}).");
                 }
                 throw;
+            }
+        }
+
+        private static void CleanupEmptySenderFolder(string senderFolder)
+        {
+            if (string.IsNullOrWhiteSpace(senderFolder))
+                return;
+
+            try
+            {
+                if (Directory.Exists(senderFolder) && !Directory.EnumerateFileSystemEntries(senderFolder).Any())
+                    Directory.Delete(senderFolder, recursive: false);
+
+                string dayFolder = Path.GetDirectoryName(senderFolder);
+                if (!string.IsNullOrWhiteSpace(dayFolder) &&
+                    Directory.Exists(dayFolder) &&
+                    !Directory.EnumerateFileSystemEntries(dayFolder).Any())
+                    Directory.Delete(dayFolder, recursive: false);
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Instance.Warn("Service.Receive", "No se pudo limpiar una carpeta vacía de recepción: " + ex.Message);
             }
         }
 
