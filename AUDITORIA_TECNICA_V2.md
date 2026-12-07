@@ -18,6 +18,7 @@ La revisión del código y la compilación no sustituyen las pruebas de integrac
 4. **Huella del destinatario:** se valida el formato SHA-256; un cambio de huella para un destino conocido bloquea el envío en vez de reemplazar silenciosamente la huella fijada.
 5. **Carpetas:** el remitente usa `.onkosfolder`, extensión que reconoce el receptor; los paquetes se validan antes de moverlos al destino final.
 6. **Extracción:** si falla la extracción de un paquete, se intenta retirar la carpeta parcialmente extraída.
+6b. **Contenido de carpetas:** el paquete conserva el nombre de la carpeta como destino y comprime solo su contenido, evitando crear una carpeta duplicada dentro de otra con el mismo nombre.
 7. **Espacio disponible:** los errores al consultar espacio libre ya no se interpretan como disponibilidad suficiente.
 8. **Temporales:** la limpieza al iniciar la cola solo elimina paquetes y archivos `.part` con más de 24 horas, evitando borrar transferencias activas.
 9. **Preparación de lotes:** se limpian los ZIP temporales creados si falla la preparación de un lote.
@@ -29,6 +30,8 @@ La revisión del código y la compilación no sustituyen las pruebas de integrac
 15. **Descubrimiento LAN:** se descartan datagramas vacíos, sobredimensionados, con estructura incorrecta o huella SHA-256 inválida.
 16. **Cierre del servicio:** los sockets aceptados tienen una ruta de cierre incluso si el servicio se detiene antes de programar el manejador.
 17. **Instalador/actualización:** el instalador espera a que Windows libere el servicio eliminado antes de recrearlo, evitando el error `ERROR_SERVICE_MARKED_FOR_DELETE`; el acceso directo se crea en el escritorio común en instalación administrativa.
+18. **Visor de eventos:** el instalador registra el origen `ONKOS Transfer Service` en el registro Application antes de iniciar el servicio, evitando advertencias por origen inexistente cuando los permisos lo permiten.
+19. **Avisos de autorización:** las solicitudes pendientes usan la categoría de notificación de autorización, separada de los bloqueos de seguridad.
 
 ## Validaciones automatizadas
 
