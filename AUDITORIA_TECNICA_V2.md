@@ -1,7 +1,7 @@
 # Auditoría técnica — ONKOS File Transfer 2.0
 
 **Rama revisada:** `v2-architecture`  
-**Commit de referencia:** `3809ced79fbe4de8b23a683658aa2e527c9fab6c`  
+**Commit de referencia:** `5cf9e0c051bf9fa8180f3fa970bdff6f94be7c6b`  
 **Fecha:** 2026-12-07
 
 ## Alcance
@@ -25,6 +25,9 @@ La revisión del código y la compilación no sustituyen las pruebas de integrac
 11. **Concurrencia de confianza:** el almacén de autorización usa un mutex entre procesos; las esperas agotadas del historial no continúan como si se hubiera adquirido el bloqueo.
 12. **Protección de datos:** si DPAPI falla al guardar la lista de confianza, la aplicación ya no recurre a guardar esa información en texto plano.
 13. **Diagnóstico:** el registro incluye la excepción completa y su stack trace.
+14. **Protocolo de red:** las cadenas UTF-8 recibidas desde TCP tienen límites de tamaño antes de reservar memoria; se añadió una prueba de regresión para cadenas sobredimensionadas.
+15. **Descubrimiento LAN:** se descartan datagramas vacíos, sobredimensionados, con estructura incorrecta o huella SHA-256 inválida.
+16. **Cierre del servicio:** los sockets aceptados tienen una ruta de cierre incluso si el servicio se detiene antes de programar el manejador.
 
 ## Validaciones automatizadas
 
