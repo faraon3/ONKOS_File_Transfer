@@ -32,6 +32,7 @@ La revisión del código y la compilación no sustituyen las pruebas de integrac
 17. **Instalador/actualización:** el instalador espera a que Windows libere el servicio eliminado antes de recrearlo, evitando el error `ERROR_SERVICE_MARKED_FOR_DELETE`; el acceso directo se crea en el escritorio común en instalación administrativa.
 18. **Visor de eventos:** el instalador registra el origen `ONKOS Transfer Service` en el registro Application antes de iniciar el servicio, evitando advertencias por origen inexistente cuando los permisos lo permiten.
 19. **Avisos de autorización:** las solicitudes pendientes usan la categoría de notificación de autorización, separada de los bloqueos de seguridad.
+20. **Espacio de extracción:** el receptor calcula el tamaño descomprimido del paquete y comprueba el espacio disponible antes de extraerlo; se añadieron pruebas para tamaño expandido y rechazo de ZIP traversal.
 
 ## Validaciones automatizadas
 
@@ -42,7 +43,7 @@ El workflow de Windows compila en Release/AnyCPU:
 - `ONKOS.UI`
 - `ONKOS.Tests`
 
-La suite de consola cubre reglas de rutas, hash, broadcast, caché, cola, notificaciones y ahora estados de confianza, formato de huella y extensión de paquete de carpeta.
+La suite de consola cubre reglas de rutas, hash, broadcast, caché, cola, notificaciones, estados de confianza, formato de huella, extensión de paquete, decodificación de cadenas acotadas, tamaño expandido y rechazo de rutas ZIP maliciosas.
 
 **Importante:** los workflows de los commits `5692aa3`, `745995b`, `514e6f8`, `142ca2b` y `8609bef` finalizaron correctamente. El commit más reciente debe validarse por separado cuando termine su ejecución.
 
