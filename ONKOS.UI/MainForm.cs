@@ -1017,7 +1017,6 @@ namespace ONKOS.UI
             _liveSyncTimer.Tick += OnLiveSyncTimerTick;
 
             _discovery.PeersUpdated += OnDiscoveryPeersUpdated;
-            PeerAuthorizationStore.PendingRequestReceived += OnPendingAuthorizationReceived;
             _queue.QueueChanged += OnQueueChanged;
             _queue.BatchCompleted += _batchCompletedHandler;
 
@@ -1680,7 +1679,6 @@ namespace ONKOS.UI
             catch (ObjectDisposedException) { }
 
             _discovery.PeersUpdated -= OnDiscoveryPeersUpdated;
-            PeerAuthorizationStore.PendingRequestReceived -= OnPendingAuthorizationReceived;
             _queue.QueueChanged -= OnQueueChanged;
             _queue.BatchCompleted -= _batchCompletedHandler;
 
@@ -1812,27 +1810,6 @@ namespace ONKOS.UI
                 return;
             }
             RefreshPeersAndAreas();
-        }
-
-        private void OnPendingAuthorizationReceived(AuthorizedPeerRecord record)
-        {
-            if (IsDisposed || Disposing || record == null)
-                return;
-
-            if (InvokeRequired)
-            {
-                try { BeginInvoke(new Action<AuthorizedPeerRecord>(OnPendingAuthorizationReceived), record); }
-                catch (ObjectDisposedException) { }
-                return;
-            }
-
-            NotificationCenterStore.PublishGrouped(
-                NotificationCategory.AuthorizationRequest,
-                "auth-" + record.FingerprintSha256,
-                "Solicitud de autorización",
-                record.DisplayName,
-                record.LastIp);
-            RefreshActivityBadge(showToastForNew: true);
         }
 
         private void OnQueueChanged()
