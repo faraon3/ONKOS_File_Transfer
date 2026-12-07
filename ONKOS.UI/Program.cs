@@ -67,6 +67,11 @@ namespace ONKOS.UI
                 }
 
                 var mainForm = new MainForm(profile);
+                bool startInTray = args != null && args.Any(arg =>
+                    string.Equals(arg, "--background", StringComparison.OrdinalIgnoreCase));
+                if (startInTray)
+                    mainForm.Shown += (s, e) => mainForm.Hide();
+
                 StartActivationWatcher(mainForm);
                 Application.Run(mainForm);
             }

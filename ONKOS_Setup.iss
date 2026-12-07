@@ -51,6 +51,7 @@ Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFil
 Root: HKLM; Subkey: "Software\\Classes\\onkostransfer"; ValueType: string; ValueName: ""; ValueData: "URL:ONKOS Transfer"; Flags: uninsdeletekey
 Root: HKLM; Subkey: "Software\\Classes\\onkostransfer"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKLM; Subkey: "Software\\Classes\\onkostransfer\\shell\\open\\command"; ValueType: string; ValueName: ""; ValueData: """{app}\\{#MyAppExeName}"" ""%1"""
+Root: HKLM; Subkey: "Software\\Microsoft\\Windows\\CurrentVersion\\Run"; ValueType: string; ValueName: "ONKOS File Transfer"; ValueData: """{app}\\{#MyAppExeName}"" --background"; Flags: uninsdeletevalue
 
 [Tasks]
 Name: "desktopicon"; Description: "Crear acceso directo en el &Escritorio"; GroupDescription: "Accesos directos adicionales:"
