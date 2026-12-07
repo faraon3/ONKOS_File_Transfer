@@ -641,13 +641,18 @@ namespace ONKOS.Core.Transfers
                         // be dispatched twice by the worker loop.
                         Task batchTask = ProcessBatchForPeerAsync(peerBatch, token);
                         activeBatches.Add(ReleasePeerSlotWhenCompleteAsync(batchTask, peerSlots));
-                        activeBatches.RemoveAll(t => t.IsCompleted);
+                        // Keep faulted/cancelled tasks until the await below observes them.
+                        activeBatches.RemoveAll(t => t.IsCompleted && !t.IsFaulted && !t.IsCanceled);
                     }
 
                     if (activeBatches.Count > 0)
                     {
                         try { await Task.WhenAll(activeBatches).ConfigureAwait(false); }
                         catch (OperationCanceledException) { }
+                        catch (Exception ex)
+                        {
+                            FileLogger.Instance.Warn("TransferQueue", "Una tarea de envío a un destinatario terminó inesperadamente: " + ex.Message);
+                        }
                     }
 
                     if (!_jobs.Values.Any(j => j.State == QueueJobState.Queued || j.State == QueueJobState.Sending || j.State == QueueJobState.Preparing))
