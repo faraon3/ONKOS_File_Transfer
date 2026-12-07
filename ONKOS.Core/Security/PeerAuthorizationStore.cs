@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using ONKOS.Core.Logging;
 
 namespace ONKOS.Core.Security
@@ -49,6 +50,7 @@ namespace ONKOS.Core.Security
 
     public static class PeerAuthorizationStore
     {
+        private const string PeerAuthMutexName = @"Global\ONKOS_PeerAuthorization_Lock";
         private static readonly object SyncRoot = new object();
 
         public static string AuthorizedPeersPath =>
@@ -58,6 +60,41 @@ namespace ONKOS.Core.Security
             Path.Combine(DeviceIdentityStore.SecurityDirectory, "destinos_conocidos.dat");
 
         public static event Action<AuthorizedPeerRecord> PendingRequestReceived;
+
+        private static IDisposable AcquireSharedMutex()
+        {
+            var mutex = new Mutex(false, PeerAuthMutexName);
+            bool acquired = false;
+            try
+            {
+                try { acquired = mutex.WaitOne(TimeSpan.FromSeconds(10)); }
+                catch (AbandonedMutexException) { acquired = true; }
+
+                if (!acquired)
+                    throw new TimeoutException("Tiempo de espera agotado al actualizar la autorización de equipos.");
+
+                return new MutexLease(mutex);
+            }
+            catch
+            {
+                mutex.Dispose();
+                throw;
+            }
+        }
+
+        private sealed class MutexLease : IDisposable
+        {
+            private Mutex _mutex;
+            public MutexLease(Mutex mutex) { _mutex = mutex; }
+            public void Dispose()
+            {
+                Mutex mutex = Interlocked.Exchange(ref _mutex, null);
+                if (mutex == null) return;
+                try { mutex.ReleaseMutex(); }
+                catch (ApplicationException) { }
+                finally { mutex.Dispose(); }
+            }
+        }
 
         public static string NormalizeFingerprint(string fingerprint)
         {
@@ -83,6 +120,7 @@ namespace ONKOS.Core.Security
         public static List<AuthorizedPeerRecord> LoadAll()
         {
             lock (SyncRoot)
+            using (AcquireSharedMutex())
             {
                 return LoadAllUnlocked();
             }
@@ -129,6 +167,7 @@ namespace ONKOS.Core.Security
                 return PeerTrustState.Rejected;
 
             lock (SyncRoot)
+            using (AcquireSharedMutex())
             {
                 AuthorizedPeerRecord found = LoadAllUnlocked()
                     .FirstOrDefault(r => string.Equals(r.FingerprintSha256, norm, StringComparison.OrdinalIgnoreCase));
@@ -159,6 +198,7 @@ namespace ONKOS.Core.Security
                 return PeerTrustStatus.Rejected;
 
             lock (SyncRoot)
+            using (AcquireSharedMutex())
             {
                 List<AuthorizedPeerRecord> list = LoadAllUnlocked();
                 DateTime now = DateTime.UtcNow;
@@ -207,6 +247,7 @@ namespace ONKOS.Core.Security
                 return;
 
             lock (SyncRoot)
+            using (AcquireSharedMutex())
             {
                 List<AuthorizedPeerRecord> list = LoadAllUnlocked();
                 DateTime now = DateTime.UtcNow;
@@ -252,6 +293,7 @@ namespace ONKOS.Core.Security
                 key = normFp;
 
             lock (SyncRoot)
+            using (AcquireSharedMutex())
             {
                 try
                 {
@@ -308,13 +350,18 @@ namespace ONKOS.Core.Security
             string tmpPath = targetPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllBytes(tmpPath, bytes ?? Array.Empty<byte>());
 
-            if (File.Exists(targetPath))
+            try
             {
-                try { File.Delete(targetPath); }
+                if (File.Exists(targetPath))
+                    File.Replace(tmpPath, targetPath, null, ignoreMetadataErrors: true);
+                else
+                    File.Move(tmpPath, targetPath);
+            }
+            finally
+            {
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); }
                 catch { }
             }
-
-            File.Move(tmpPath, targetPath);
         }
 
         private static List<AuthorizedPeerRecord> LoadAllUnlocked()
@@ -351,6 +398,16 @@ namespace ONKOS.Core.Security
                         if (!Enum.TryParse(parts[1], out st) || !Enum.IsDefined(typeof(PeerTrustStatus), st))
                             st = PeerTrustStatus.Pending;
 
+                        string updatedBy = parts.Length > 7 ? UnescapeField(parts[7]) : string.Empty;
+                        // Migrate records auto-approved by the previous implementation to Pending.
+                        // The old code marked every first-seen device as AutoAceptar without administrator action.
+                        if (st == PeerTrustStatus.Approved &&
+                            string.Equals(updatedBy, "AutoAceptar", StringComparison.OrdinalIgnoreCase))
+                        {
+                            st = PeerTrustStatus.Pending;
+                            updatedBy = "Revisión requerida";
+                        }
+
                         long firstTicks = 0L, lastTicks = 0L, updTicks = 0L;
                         long.TryParse(parts.Length > 4 ? parts[4] : "0", out firstTicks);
                         long.TryParse(parts.Length > 5 ? parts[5] : "0", out lastTicks);
@@ -365,7 +422,7 @@ namespace ONKOS.Core.Security
                             FirstSeenUtc = firstTicks > 0L ? new DateTime(firstTicks, DateTimeKind.Utc) : DateTime.UtcNow,
                             LastSeenUtc = lastTicks > 0L ? new DateTime(lastTicks, DateTimeKind.Utc) : DateTime.UtcNow,
                             UpdatedUtc = updTicks > 0L ? new DateTime(updTicks, DateTimeKind.Utc) : DateTime.UtcNow,
-                            UpdatedBy = parts.Length > 7 ? UnescapeField(parts[7]) : string.Empty,
+                            UpdatedBy = updatedBy,
                             LastIp = parts.Length > 8 ? UnescapeField(parts[8]) : string.Empty,
                             MachineName = parts.Length > 9 ? UnescapeField(parts[9]) : string.Empty
                         });
@@ -488,14 +545,8 @@ namespace ONKOS.Core.Security
             if (plain == null || plain.Length == 0)
                 return Array.Empty<byte>();
 
-            try
-            {
-                return ProtectedData.Protect(plain, null, DataProtectionScope.LocalMachine);
-            }
-            catch
-            {
-                return plain;
-            }
+            // Never silently persist authorization data in plaintext if DPAPI fails.
+            return ProtectedData.Protect(plain, null, DataProtectionScope.LocalMachine);
         }
 
         private static byte[] UnprotectPayload(byte[] raw)

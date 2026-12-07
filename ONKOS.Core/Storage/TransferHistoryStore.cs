@@ -120,6 +120,8 @@ namespace ONKOS.Core.Storage
                 try
                 {
                     acquired = mutex.WaitOne(TimeSpan.FromSeconds(5));
+                    if (!acquired)
+                        throw new TimeoutException("Tiempo de espera agotado al acceder al historial de transferencias.");
                     int current = ReadUnseenUnsafe();
                     string nextText = (current + 1).ToString(CultureInfo.InvariantCulture);
                     string tempPath = PathAndAclHelper.UnseenReceivedFilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -152,6 +154,8 @@ namespace ONKOS.Core.Storage
                     try
                     {
                         acquired = mutex.WaitOne(TimeSpan.FromSeconds(5));
+                    if (!acquired)
+                        throw new TimeoutException("Tiempo de espera agotado al acceder al historial de transferencias.");
                         return ReadUnseenUnsafe();
                     }
                     finally
@@ -201,6 +205,8 @@ namespace ONKOS.Core.Storage
                     try
                     {
                         acquired = mutex.WaitOne(TimeSpan.FromSeconds(5));
+                    if (!acquired)
+                        throw new TimeoutException("Tiempo de espera agotado al acceder al historial de transferencias.");
                         if (ReadUnseenUnsafe() > 0)
                         {
                             PathAndAclHelper.EnsureBaseAndLogsFolders();
