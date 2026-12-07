@@ -75,20 +75,41 @@ namespace ONKOS.Core.Transfers
             }
             else if (Directory.Exists(path))
             {
-                foreach (string file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                var pendingDirectories = new Stack<string>();
+                pendingDirectories.Push(path);
+
+                while (pendingDirectories.Count > 0)
                 {
                     token.ThrowIfCancellationRequested();
+                    string current = pendingDirectories.Pop();
+
                     try
                     {
-                        bytes += new FileInfo(file).Length;
-                        files++;
+                        foreach (string file in Directory.EnumerateFiles(current, "*", SearchOption.TopDirectoryOnly))
+                        {
+                            token.ThrowIfCancellationRequested();
+                            try
+                            {
+                                bytes += new FileInfo(file).Length;
+                                files++;
+                            }
+                            catch (IOException) { }
+                            catch (UnauthorizedAccessException) { }
+                        }
                     }
-                    catch (IOException)
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+
+                    try
                     {
+                        foreach (string child in Directory.EnumerateDirectories(current, "*", SearchOption.TopDirectoryOnly))
+                        {
+                            token.ThrowIfCancellationRequested();
+                            pendingDirectories.Push(child);
+                        }
                     }
-                    catch (UnauthorizedAccessException)
-                    {
-                    }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
                 }
             }
 

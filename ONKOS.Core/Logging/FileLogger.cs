@@ -62,6 +62,8 @@ namespace ONKOS.Core.Logging
             {
                 mutex = OpenLogMutex(mutexName, out createdNew);
                 acquired = mutex.WaitOne(TimeSpan.FromSeconds(5));
+                if (!acquired)
+                    throw new TimeoutException("Tiempo de espera agotado al adquirir el bloqueo del registro.");
 
                 lock (_sync)
                 {
@@ -75,7 +77,7 @@ namespace ONKOS.Core.Logging
                     string cleanMsg = Sanitize(message);
                     string detail = ex == null
                         ? string.Empty
-                        : $" | {ex.GetType().Name}: {Sanitize(ex.Message)}";
+                        : " | " + Sanitize(ex.ToString());
 
                     string line = string.Format(
                         CultureInfo.InvariantCulture,

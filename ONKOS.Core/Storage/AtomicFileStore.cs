@@ -138,6 +138,9 @@ namespace ONKOS.Core.Storage
                 try
                 {
                     acquired = mutex.WaitOne(TimeSpan.FromSeconds(10));
+                    if (!acquired)
+                        throw new TimeoutException($"Tiempo de espera agotado al leer {targetPath}.");
+
                     using (var fs = new FileStream(targetPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                     using (var sr = new StreamReader(fs, encoding ?? Encoding.UTF8))
                     {

@@ -519,28 +519,34 @@ namespace ONKOS.Core.Transfers
                 Directory.CreateDirectory(stagingDir);
                 string zipPath = Path.Combine(stagingDir, $"batch_{Guid.NewGuid().ToString("N")}.zip");
 
-                ZipFile.CreateFromDirectory(fullPath, zipPath, CompressionLevel.Fastest, includeBaseDirectory: true);
-
-                var info = new FileInfo(zipPath);
-                SecureTransferProtocol.ValidateArchiveSafety(zipPath, info.Length, _limits);
-
-                if (info.Length > _limits.MaxSingleFileBytes)
+                try
                 {
-                    try { File.Delete(zipPath); } catch { }
-                    throw new InvalidOperationException(
-                        $"La carpeta comprimida supera el límite por elemento ({FormatBytes(_limits.MaxSingleFileBytes)}).");
+                    ZipFile.CreateFromDirectory(fullPath, zipPath, CompressionLevel.Fastest, includeBaseDirectory: true);
+
+                    var info = new FileInfo(zipPath);
+                    SecureTransferProtocol.ValidateArchiveSafety(zipPath, info.Length, _limits);
+
+                    if (info.Length > _limits.MaxSingleFileBytes)
+                        throw new InvalidOperationException(
+                            $"La carpeta comprimida supera el límite por elemento ({FormatBytes(_limits.MaxSingleFileBytes)}).");
+
+                    string sha = SecureTransferProtocol.ComputeFileSha256Hex(zipPath);
+                    return new PreparedBatchArtifact
+                    {
+                        SourcePath = fullPath,
+                        PackagePath = zipPath,
+                        Sha256Hex = sha,
+                        PayloadBytes = info.Length,
+                        IsZip = true,
+                        OwnsTempFile = true
+                    };
                 }
-
-                string sha = SecureTransferProtocol.ComputeFileSha256Hex(zipPath);
-                return new PreparedBatchArtifact
+                catch
                 {
-                    SourcePath = fullPath,
-                    PackagePath = zipPath,
-                    Sha256Hex = sha,
-                    PayloadBytes = info.Length,
-                    IsZip = true,
-                    OwnsTempFile = true
-                };
+                    try { if (File.Exists(zipPath)) File.Delete(zipPath); }
+                    catch { }
+                    throw;
+                }
             }
 
             var fileInfo = new FileInfo(fullPath);
@@ -875,7 +881,13 @@ namespace ONKOS.Core.Transfers
                 {
                     foreach (string f in Directory.GetFiles(stagingDir, "batch_*.zip"))
                     {
-                        try { File.Delete(f); } catch { }
+                        try
+                        {
+                            // Do not delete packages owned by another live UI/session.
+                            if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddHours(-24))
+                                File.Delete(f);
+                        }
+                        catch { }
                     }
                 }
 
@@ -884,7 +896,13 @@ namespace ONKOS.Core.Transfers
                 {
                     foreach (string f in Directory.GetFiles(inboxDir, "*.part", SearchOption.AllDirectories))
                     {
-                        try { File.Delete(f); } catch { }
+                        try
+                        {
+                            // The Windows service may be receiving this file right now.
+                            if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddHours(-24))
+                                File.Delete(f);
+                        }
+                        catch { }
                     }
                 }
             }
