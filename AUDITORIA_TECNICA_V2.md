@@ -47,7 +47,7 @@ El workflow de Windows compila en Release/AnyCPU:
 
 La suite de consola cubre reglas de rutas, hash, broadcast, caché, cola, notificaciones, estados de confianza, formato de huella, extensión de paquete, decodificación de cadenas acotadas, tamaño expandido, rechazo de rutas ZIP maliciosas y política de confianza automática.
 
-**Importante:** los workflows de los commits `5692aa3`, `745995b`, `514e6f8`, `142ca2b`, `8609bef`, `3809ced`, `38970b6`, `f266aec` y `a698e40` finalizaron correctamente. La validación automatizada de la política de confianza automática está asociada a los commits `749510b` y `e43433b`; debe comprobarse su workflow antes de distribuir el instalador.
+**Importante:** los workflows de los commits `5692aa3`, `745995b`, `514e6f8`, `142ca2b`, `8609bef`, `3809ced`, `38970b6`, `f266aec` y `a698e40` finalizaron correctamente. La validación automatizada de la política de confianza automática está asociada a los commits `749510b` y `e43433b`; el workflow `47853173431` terminó correctamente: Core, Service, UI y Tests compilaron, `PHASE8A_TESTS_OK`, Inno Setup generó el instalador y GitHub Actions publicó el artefacto `16073912427`.
 
 ## Riesgos pendientes que requieren trabajo adicional
 
