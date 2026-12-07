@@ -1,5 +1,5 @@
 #define MyAppName "ONKOS File Transfer 2.0"
-#define MyAppVersion "2.0.0"
+#define MyAppVersion "2.0.1"
 #define MyAppPublisher "Clínica ONKOS"
 #define MyAppExeName "ONKOSFileTransfer.exe"
 #define MyServiceExeName "ONKOS.TransferService.exe"
@@ -13,7 +13,7 @@ AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\ONKOS\FileTransfer
 DefaultGroupName={#MyAppName}
 OutputDir=Output
-OutputBaseFilename=Instalador_ONKOS_File_Transfer_2.0
+OutputBaseFilename=ONKOS_File_Transfer_{#MyAppVersion}_Setup
 SetupIconFile=ONKOSFileTransfer\onkos.ico
 Compression=lzma2
 SolidCompression=yes
