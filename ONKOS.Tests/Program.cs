@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Threading;
@@ -62,6 +63,35 @@ namespace ONKOS.Tests
                 {
                     throw new InvalidOperationException("Falló la normalización de huella SHA-256.");
                 }
+
+                // 3a. Los paquetes de carpeta reportan el tamaño expandido y bloquean ZIP traversal.
+                string sourceFolder = Path.Combine(tempDir, "CarpetaPrueba");
+                Directory.CreateDirectory(sourceFolder);
+                string nestedFolder = Path.Combine(sourceFolder, "Subcarpeta");
+                Directory.CreateDirectory(nestedFolder);
+                string nestedFile = Path.Combine(nestedFolder, "contenido.txt");
+                File.WriteAllText(nestedFile, "contenido de prueba", Encoding.UTF8);
+                string safeZip = Path.Combine(tempDir, "CarpetaPrueba.zip");
+                ZipFile.CreateFromDirectory(sourceFolder, safeZip, CompressionLevel.Fastest, includeBaseDirectory: false);
+                long expandedSize = SecureTransferProtocol.ValidateArchiveSafety(safeZip, new FileInfo(safeZip).Length, limits);
+                if (expandedSize != new FileInfo(nestedFile).Length)
+                    throw new InvalidOperationException("Falló el cálculo del tamaño expandido del paquete de carpeta.");
+
+                string unsafeZip = Path.Combine(tempDir, "unsafe.zip");
+                using (ZipArchive archive = ZipFile.Open(unsafeZip, ZipArchiveMode.Create))
+                using (Stream entry = archive.CreateEntry("../escape.txt").Open())
+                {
+                    byte[] payload = Encoding.UTF8.GetBytes("no debe extraerse");
+                    entry.Write(payload, 0, payload.Length);
+                }
+                bool zipTraversalRejected = false;
+                try
+                {
+                    SecureTransferProtocol.ValidateArchiveSafety(unsafeZip, new FileInfo(unsafeZip).Length, limits);
+                }
+                catch (InvalidDataException) { zipTraversalRejected = true; }
+                if (!zipTraversalRejected)
+                    throw new InvalidOperationException("No se bloqueó una ruta traversal dentro del ZIP.");
 
                 // 3b. Reglas de confianza: equipos desconocidos quedan pendientes.
                 if (PeerAuthorizationStore.ToTrustState(null) != PeerTrustState.Pending ||
