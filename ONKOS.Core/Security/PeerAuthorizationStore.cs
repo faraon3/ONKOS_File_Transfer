@@ -90,29 +90,49 @@ namespace ONKOS.Core.Security
 
         public static List<AuthorizedPeerRecord> GetPendingRequests()
         {
-            return new List<AuthorizedPeerRecord>();
+            return LoadAll().Where(r => r != null && r.Status == PeerTrustStatus.Pending).ToList();
+        }
+
+        public static bool IsValidSha256Fingerprint(string fingerprint)
+        {
+            string normalized = NormalizeFingerprint(fingerprint);
+            if (normalized.Length != 64)
+                return false;
+
+            for (int i = 0; i < normalized.Length; i++)
+            {
+                char c = normalized[i];
+                if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')))
+                    return false;
+            }
+            return true;
+        }
+
+        public static PeerTrustState ToTrustState(PeerTrustStatus? status)
+        {
+            if (!status.HasValue || status.Value == PeerTrustStatus.Pending)
+                return PeerTrustState.Pending;
+            return status.Value == PeerTrustStatus.Approved
+                ? PeerTrustState.Approved
+                : PeerTrustState.Rejected;
         }
 
         public static bool IsApproved(string fingerprint)
         {
-            return !string.IsNullOrEmpty(NormalizeFingerprint(fingerprint));
+            return GetTrustState(fingerprint) == PeerTrustState.Approved;
         }
 
         public static PeerTrustState GetTrustState(string fingerprint)
         {
             string norm = NormalizeFingerprint(fingerprint);
-            if (string.IsNullOrEmpty(norm))
-                return PeerTrustState.Approved;
+            if (!IsValidSha256Fingerprint(norm))
+                return PeerTrustState.Rejected;
 
             lock (SyncRoot)
             {
                 AuthorizedPeerRecord found = LoadAllUnlocked()
                     .FirstOrDefault(r => string.Equals(r.FingerprintSha256, norm, StringComparison.OrdinalIgnoreCase));
-
-                if (found != null && found.Status == PeerTrustStatus.Rejected)
-                    return PeerTrustState.Rejected;
-
-                return PeerTrustState.Approved;
+                return ToTrustState(found == null ? (PeerTrustStatus?)null : found.Status);
             }
         }
 
@@ -124,7 +144,7 @@ namespace ONKOS.Core.Security
             string machineName)
         {
             PeerTrustStatus st = RecordOrGetIncomingStatus(fingerprint, displayName, area, ipAddress, machineName);
-            return st == PeerTrustStatus.Rejected ? PeerTrustState.Rejected : PeerTrustState.Approved;
+            return ToTrustState(st);
         }
 
         public static PeerTrustStatus RecordOrGetIncomingStatus(
@@ -135,8 +155,8 @@ namespace ONKOS.Core.Security
             string machineName)
         {
             string norm = NormalizeFingerprint(fingerprint);
-            if (string.IsNullOrEmpty(norm))
-                return PeerTrustStatus.Approved;
+            if (!IsValidSha256Fingerprint(norm))
+                return PeerTrustStatus.Rejected;
 
             lock (SyncRoot)
             {
@@ -154,13 +174,8 @@ namespace ONKOS.Core.Security
                     if (!string.IsNullOrWhiteSpace(machineName)) existing.MachineName = machineName.Trim();
                     existing.LastSeenUtc = now;
 
-                    if (existing.Status != PeerTrustStatus.Rejected)
-                    {
-                        existing.Status = PeerTrustStatus.Approved;
-                        existing.UpdatedUtc = now;
-                        existing.UpdatedBy = "AutoAceptar";
-                    }
-
+                    // Receiving a connection must never silently approve a pending device.
+                    // Only the explicit Equipos > Aprobar action may change its trust state.
                     SaveAllUnlocked(list);
                     return existing.Status;
                 }
@@ -172,16 +187,16 @@ namespace ONKOS.Core.Security
                     Area = (area ?? string.Empty).Trim(),
                     LastIp = (ipAddress ?? string.Empty).Trim(),
                     MachineName = (machineName ?? string.Empty).Trim(),
-                    Status = PeerTrustStatus.Approved,
+                    Status = PeerTrustStatus.Pending,
                     FirstSeenUtc = now,
                     LastSeenUtc = now,
                     UpdatedUtc = now,
-                    UpdatedBy = "AutoAceptar"
+                    UpdatedBy = "Solicitud entrante"
                 };
 
                 list.Add(created);
                 SaveAllUnlocked(list);
-                return PeerTrustStatus.Approved;
+                return PeerTrustStatus.Pending;
             }
         }
 
@@ -226,8 +241,11 @@ namespace ONKOS.Core.Security
         {
             warningMessage = string.Empty;
             string normFp = NormalizeFingerprint(remoteFingerprint);
-            if (string.IsNullOrEmpty(normFp))
-                return true;
+            if (!IsValidSha256Fingerprint(normFp))
+            {
+                warningMessage = "El equipo destino no presentó una huella SHA-256 válida.";
+                return false;
+            }
 
             string key = BuildTargetKey(targetIpOrHost, displayName);
             if (string.IsNullOrEmpty(key))
@@ -245,6 +263,7 @@ namespace ONKOS.Core.Security
 
                     if (known == null)
                     {
+                        // Trust on first use: pin the first certificate observed for this target.
                         targets.Add(new KnownTargetRecord
                         {
                             TargetKey = key,
@@ -257,7 +276,13 @@ namespace ONKOS.Core.Security
                     }
                     else
                     {
-                        known.FingerprintSha256 = normFp;
+                        if (!string.Equals(known.FingerprintSha256, normFp, StringComparison.OrdinalIgnoreCase))
+                        {
+                            warningMessage = "La huella de seguridad del equipo cambió. Se bloqueó la conexión para evitar suplantación. Verifica el equipo antes de restablecer su confianza.";
+                            FileLogger.Instance.Error("Security.Auth", $"Cambio de huella detectado para {key}. Se rechazó la conexión.");
+                            return false;
+                        }
+
                         known.LastVerifiedUtc = now;
                         if (!string.IsNullOrWhiteSpace(displayName))
                             known.DisplayName = displayName.Trim();
@@ -266,13 +291,14 @@ namespace ONKOS.Core.Security
                     }
 
                     SaveKnownTargetsUnlocked(targets);
+                    return true;
                 }
                 catch (Exception ex)
                 {
-                    FileLogger.Instance.Warn("Security.Auth", $"Aviso guardando destino conocido ({ex.Message}).");
+                    warningMessage = "No se pudo guardar/verificar la huella del equipo destino: " + ex.Message;
+                    FileLogger.Instance.Error("Security.Auth", warningMessage, ex);
+                    return false;
                 }
-
-                return true;
             }
         }
 
@@ -321,8 +347,9 @@ namespace ONKOS.Core.Security
                         if (string.IsNullOrEmpty(fp))
                             continue;
 
-                        PeerTrustStatus st = PeerTrustStatus.Approved;
-                        Enum.TryParse(parts[1], out st);
+                        PeerTrustStatus st;
+                        if (!Enum.TryParse(parts[1], out st) || !Enum.IsDefined(typeof(PeerTrustStatus), st))
+                            st = PeerTrustStatus.Pending;
 
                         long firstTicks = 0L, lastTicks = 0L, updTicks = 0L;
                         long.TryParse(parts.Length > 4 ? parts[4] : "0", out firstTicks);
