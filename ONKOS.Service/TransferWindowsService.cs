@@ -297,6 +297,7 @@ namespace ONKOS.Service
                     string senderFolder = null;
                     long accumulatedBatchBytes = 0L;
                     byte[] buffer = new byte[262144];
+                    var receivedItemNames = new System.Collections.Generic.List<string>();
 
                     for (int i = 0; i < itemCount; i++)
                     {
@@ -344,15 +345,17 @@ namespace ONKOS.Service
                             writer.Write("DONE");
                             writer.Flush();
 
+                            string receivedDirectoryName = Path.GetFileName(finalDest);
                             TransferHistoryStore.AppendEntry(
                                 "RECIBIDO",
-                                Path.GetFileName(finalDest),
+                                receivedDirectoryName,
                                 0L,
                                 senderLabel,
                                 "Completado",
                                 finalDest,
                                 string.Empty,
                                 $"Huella: {senderFingerprint}");
+                            receivedItemNames.Add(receivedDirectoryName);
                             continue;
                         }
 
@@ -420,18 +423,31 @@ namespace ONKOS.Service
                             computedSha256,
                             $"Huella: {senderFingerprint}");
 
-                        NotificationCenterStore.PublishGrouped(
-                            NotificationCategory.Received,
-                            "recv-" + senderFingerprint,
-                            "Archivo recibido",
-                            senderLabel,
-                            recordedName,
-                            senderFolder);
+                        receivedItemNames.Add(recordedName);
 
                         ServiceNotifier.WriteEvent(
                             EventLogEntryType.Information,
                             "Service.Receive",
                             $"Recibido '{recordedName}' ({recordedItemSize} bytes) desde {senderLabel}. SHA-256: {computedSha256}");
+                    }
+
+                    if (receivedItemNames.Count > 0 && !string.IsNullOrWhiteSpace(senderFolder))
+                    {
+                        string namesSummary = string.Join(", ", receivedItemNames.Take(5));
+                        if (receivedItemNames.Count > 5)
+                            namesSummary += $" y {receivedItemNames.Count - 5} más";
+
+                        string notificationTitle = receivedItemNames.Count == 1
+                            ? "Archivo recibido"
+                            : $"{receivedItemNames.Count} archivos recibidos";
+
+                        NotificationCenterStore.PublishGrouped(
+                            NotificationCategory.Received,
+                            "recv-" + senderFingerprint + "-" + Guid.NewGuid().ToString("N"),
+                            notificationTitle,
+                            senderLabel,
+                            namesSummary,
+                            senderFolder);
                     }
                 }
             }

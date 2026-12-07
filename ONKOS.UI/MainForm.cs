@@ -2419,21 +2419,28 @@ namespace ONKOS.UI
         private void SyncQueueCards(bool forceRebuild)
         {
             List<TransferJob> jobs = _queue.GetSnapshot();
-            int completedCount = jobs.Count(j => j.State == QueueJobState.Completed);
-            _lblSendingProgressTitle.Text = $"{completedCount} de {jobs.Count} completado";
+            var recipientGroups = jobs
+                .GroupBy(j => !string.IsNullOrWhiteSpace(j.TargetIp) ? j.TargetIp : (j.TargetLabel ?? string.Empty), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            int completedDeliveries = jobs.Count(j => j.State == QueueJobState.Completed);
+            int uniqueFiles = jobs.Select(j => j.SourcePath).Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            int completedRecipients = recipientGroups.Count(g => g.Any() && g.All(j => j.State == QueueJobState.Completed));
+            _lblSendingProgressTitle.Text = $"{completedDeliveries} entregas · {uniqueFiles} archivos para {recipientGroups.Count} equipos";
 
             string sig = string.Join(";", jobs.Select(j => $"{BuildJobKey(j)}:{j.State}:{_expandedQueueErrors.ContainsKey(BuildJobKey(j))}"));
             Panel content = _scrollQueue.ContentPanel;
             content.BackColor = _palette.WindowBg;
 
-            if (!forceRebuild && string.Equals(sig, _lastQueueSignature, StringComparison.Ordinal) && content.Controls.Count == jobs.Count)
+            if (!forceRebuild && string.Equals(sig, _lastQueueSignature, StringComparison.Ordinal) &&
+                content.Controls.Count == jobs.Count + recipientGroups.Count)
             {
-                for (int i = 0; i < content.Controls.Count && i < jobs.Count; i++)
+                var currentJobs = jobs.ToDictionary(BuildJobKey, StringComparer.OrdinalIgnoreCase);
+                foreach (Control control in content.Controls)
                 {
-                    if (content.Controls[i].Tag is QueueCardTag tag)
+                    if (control.Tag is QueueCardTag tag && currentJobs.TryGetValue(tag.Key, out TransferJob currentJob))
                     {
-                        tag.Job = jobs[i];
-                        content.Controls[i].Invalidate();
+                        tag.Job = currentJob;
+                        control.Invalidate();
                     }
                 }
                 return;
@@ -2448,8 +2455,26 @@ namespace ONKOS.UI
             int gap = 10;
             bool isDarkTheme = _palette.WindowBg.GetBrightness() < 0.35F;
 
-            foreach (TransferJob job in jobs)
+            foreach (var recipientGroup in recipientGroups)
             {
+                TransferJob firstForRecipient = recipientGroup.First();
+                var recipientHeader = new Label
+                {
+                    Text = $"{firstForRecipient.TargetLabel} · {recipientGroup.Count()} archivos",
+                    AutoSize = false,
+                    Width = cardWidth,
+                    Height = 22,
+                    Location = new Point(4, yPos),
+                    BackColor = Color.Transparent,
+                    ForeColor = _palette.TextSecondary,
+                    Font = ThemeManager.SecondaryFont,
+                    TextAlign = ContentAlignment.MiddleLeft
+                };
+                content.Controls.Add(recipientHeader);
+                yPos += 24;
+
+                foreach (TransferJob job in recipientGroup)
+                {
                 TransferJob capturedJob = job;
                 string jobKey = BuildJobKey(capturedJob);
                 bool isFailed = capturedJob.State == QueueJobState.Failed || capturedJob.State == QueueJobState.WaitingApproval;
@@ -2755,6 +2780,7 @@ namespace ONKOS.UI
 
                 content.Controls.Add(card);
                 yPos += cardHeight + gap;
+                }
             }
 
             content.Height = Math.Max(10, yPos);

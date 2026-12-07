@@ -583,50 +583,88 @@ namespace ONKOS.Core.Transfers
 
         private async Task WorkerLoopAsync(CancellationToken token)
         {
-            while (!token.IsCancellationRequested)
+            // Each recipient gets its own TLS connection. Sending to multiple
+            // recipients in parallel avoids making the second/third computer wait
+            // for every byte sent to the first one.
+            using (var peerSlots = new SemaphoreSlim(3, 3))
             {
-                try
-                {
-                    await _workerSignal.WaitAsync(token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-
                 while (!token.IsCancellationRequested)
                 {
-                    if (_globalPaused)
+                    try
                     {
-                        await Task.Delay(500, token).ConfigureAwait(false);
-                        continue;
+                        await _workerSignal.WaitAsync(token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
                     }
 
-                    TransferQueueJob firstQueued = _jobs.Values
-                        .Where(j => j.State == QueueJobState.Queued)
-                        .OrderBy(j => j.CreatedUtc)
-                        .FirstOrDefault();
+                    var activeBatches = new List<Task>();
 
-                    if (firstQueued == null)
-                        break;
+                    while (!token.IsCancellationRequested)
+                    {
+                        if (_globalPaused)
+                        {
+                            await Task.Delay(250, token).ConfigureAwait(false);
+                            continue;
+                        }
 
-                    List<TransferQueueJob> peerBatch = _jobs.Values
-                        .Where(j => j.State == QueueJobState.Queued &&
-                                    string.Equals(j.TargetIp, firstQueued.TargetIp, StringComparison.OrdinalIgnoreCase) &&
-                                    string.Equals(j.BatchId, firstQueued.BatchId, StringComparison.OrdinalIgnoreCase))
-                        .OrderBy(j => j.CreatedUtc)
-                        .ToList();
+                        TransferQueueJob firstQueued = _jobs.Values
+                            .Where(j => j.State == QueueJobState.Queued)
+                            .OrderBy(j => j.CreatedUtc)
+                            .FirstOrDefault();
 
-                    if (peerBatch.Count == 0)
-                        peerBatch.Add(firstQueued);
+                        if (firstQueued == null)
+                            break;
 
-                    await ProcessBatchForPeerAsync(peerBatch, token).ConfigureAwait(false);
+                        List<TransferQueueJob> peerBatch = _jobs.Values
+                            .Where(j => j.State == QueueJobState.Queued &&
+                                        string.Equals(j.TargetIp, firstQueued.TargetIp, StringComparison.OrdinalIgnoreCase) &&
+                                        string.Equals(j.BatchId, firstQueued.BatchId, StringComparison.OrdinalIgnoreCase))
+                            .OrderBy(j => j.CreatedUtc)
+                            .ToList();
+
+                        if (peerBatch.Count == 0)
+                            peerBatch.Add(firstQueued);
+
+                        try
+                        {
+                            await peerSlots.WaitAsync(token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            break;
+                        }
+
+                        // ProcessBatchForPeerAsync marks the jobs as Sending before
+                        // its first asynchronous network wait, so this batch cannot
+                        // be dispatched twice by the worker loop.
+                        Task batchTask = ProcessBatchForPeerAsync(peerBatch, token);
+                        activeBatches.Add(ReleasePeerSlotWhenCompleteAsync(batchTask, peerSlots));
+                        activeBatches.RemoveAll(t => t.IsCompleted);
+                    }
+
+                    if (activeBatches.Count > 0)
+                    {
+                        try { await Task.WhenAll(activeBatches).ConfigureAwait(false); }
+                        catch (OperationCanceledException) { }
+                    }
+
+                    if (!_jobs.Values.Any(j => j.State == QueueJobState.Queued || j.State == QueueJobState.Sending || j.State == QueueJobState.Preparing))
+                        NotifyBatchCompletedSafe(GetAllJobs());
                 }
+            }
+        }
 
-                if (!_jobs.Values.Any(j => j.State == QueueJobState.Queued || j.State == QueueJobState.Sending || j.State == QueueJobState.Preparing))
-                {
-                    NotifyBatchCompletedSafe(GetAllJobs());
-                }
+        private static async Task ReleasePeerSlotWhenCompleteAsync(Task batchTask, SemaphoreSlim peerSlots)
+        {
+            try
+            {
+                await batchTask.ConfigureAwait(false);
+            }
+            finally
+            {
+                peerSlots.Release();
             }
         }
 

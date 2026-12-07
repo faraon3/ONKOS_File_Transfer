@@ -68,7 +68,21 @@ namespace ONKOS.UI
                 start.EnvironmentVariables["ONKOS_TOAST_XML"] = xml;
 
                 using (Process process = Process.Start(start))
-                    return process != null;
+                {
+                    if (process == null)
+                        return false;
+
+                    // Process.Start only confirms PowerShell was launched, not that
+                    // Windows accepted the toast. Wait for the script result so the
+                    // caller can show the in-app fallback if native toast failed.
+                    if (!process.WaitForExit(5000))
+                    {
+                        try { process.Kill(); } catch { }
+                        return false;
+                    }
+
+                    return process.ExitCode == 0;
+                }
             }
             catch (Exception)
             {
