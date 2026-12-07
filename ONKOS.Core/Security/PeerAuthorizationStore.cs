@@ -276,7 +276,7 @@ namespace ONKOS.Core.Security
 
                 list.Add(created);
                 SaveAllUnlocked(list);
-                return PeerTrustStatus.Pending;
+                return created.Status;
             }
         }
 
