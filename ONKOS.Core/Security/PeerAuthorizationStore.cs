@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using ONKOS.Core.Logging;
@@ -63,7 +65,21 @@ namespace ONKOS.Core.Security
 
         private static IDisposable AcquireSharedMutex()
         {
-            var mutex = new Mutex(false, PeerAuthMutexName);
+            var security = new MutexSecurity();
+            var users = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
+            security.AddAccessRule(new MutexAccessRule(users, MutexRights.FullControl, AccessControlType.Allow));
+
+            bool createdNew;
+            Mutex mutex;
+            try
+            {
+                mutex = new Mutex(false, PeerAuthMutexName, out createdNew, security);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                mutex = Mutex.OpenExisting(PeerAuthMutexName, MutexRights.Synchronize | MutexRights.Modify);
+            }
+
             bool acquired = false;
             try
             {
