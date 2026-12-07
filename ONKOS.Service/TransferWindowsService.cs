@@ -294,7 +294,7 @@ namespace ONKOS.Service
                     if (!AppSettingsStore.TryEnsureInboxReady(out inboxFolder, out inboxError))
                         throw new IOException(inboxError);
 
-                    string senderFolder = GetSenderFolder(senderFingerprint, remoteIp, inboxFolder);
+                    string senderFolder = null;
                     long accumulatedBatchBytes = 0L;
                     byte[] buffer = new byte[262144];
 
@@ -312,6 +312,9 @@ namespace ONKOS.Service
                             writer.Flush();
                             throw new UnauthorizedAccessException(incomingBlockReason);
                         }
+
+                        if (senderFolder == null)
+                            senderFolder = GetSenderFolder(senderName, remoteIp, inboxFolder);
 
                         itemName = manifest.RelativePath;
                         transferStarted = true;
@@ -532,39 +535,51 @@ namespace ONKOS.Service
             }
         }
 
-        private static string GetSenderFolder(string fingerprint, string remoteIp, string rootFolder)
+        private static string GetSenderFolder(string senderName, string remoteIp, string rootFolder)
         {
-            string tag = !string.IsNullOrWhiteSpace(fingerprint)
-                ? fingerprint.Substring(0, Math.Min(12, fingerprint.Length))
-                : (string.IsNullOrWhiteSpace(remoteIp) ? "IP_desconocida" : remoteIp.Replace(':', '_'));
+            string folderName = SanitizeSenderFolderName(senderName);
+            if (string.IsNullOrWhiteSpace(folderName))
+                folderName = string.IsNullOrWhiteSpace(remoteIp)
+                    ? "Remitente_desconocido"
+                    : "Remitente_" + remoteIp.Replace(':', '_').Replace('.', '_');
 
+            // The date directory is created only when an authorized sender has
+            // presented a valid item manifest, never merely because the service starts.
             string dayFolder = Path.Combine(rootFolder, DateTime.Now.ToString("yyyy-MM-dd"));
+            string target = Path.Combine(dayFolder, folderName);
+
             lock (SenderFolderLock)
             {
-                Directory.CreateDirectory(dayFolder);
-                string prefix = tag + "_";
-                string existing = null;
-
-                try
-                {
-                    foreach (string dir in Directory.GetDirectories(dayFolder, prefix + "*"))
-                    {
-                        if (existing == null || Directory.GetCreationTime(dir) < Directory.GetCreationTime(existing))
-                            existing = dir;
-                    }
-                }
-                catch (IOException)
-                {
-                }
-
-                if (!string.IsNullOrEmpty(existing))
-                    return existing;
-
-                string folderName = tag + "_" + DateTime.Now.ToString("HH-mm-ss");
-                string target = SecureTransferProtocol.GetNonOverwritingPath(Path.Combine(dayFolder, folderName));
                 Directory.CreateDirectory(target);
                 return target;
             }
+        }
+
+        private static string SanitizeSenderFolderName(string senderName)
+        {
+            if (string.IsNullOrWhiteSpace(senderName))
+                return string.Empty;
+
+            string clean = senderName.Trim();
+            foreach (char invalid in Path.GetInvalidFileNameChars())
+                clean = clean.Replace(invalid, '_');
+
+            foreach (char control in clean)
+            {
+                if (char.IsControl(control))
+                    clean = clean.Replace(control, '_');
+            }
+
+            clean = clean.Trim().TrimEnd('.', ' ');
+            if (clean.Length > 80)
+                clean = clean.Substring(0, 80).TrimEnd('.', ' ');
+
+            string stem = clean.Split('.')[0];
+            string[] reserved = { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
+            if (Array.Exists(reserved, value => string.Equals(value, stem, StringComparison.OrdinalIgnoreCase)))
+                clean = "_" + clean;
+
+            return clean;
         }
 
         private static void CleanupPartialFile(string path)
