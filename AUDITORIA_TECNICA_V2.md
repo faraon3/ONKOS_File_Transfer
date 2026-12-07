@@ -32,6 +32,8 @@ La revisión del código y la compilación no sustituyen las pruebas de integrac
 17. **Instalador/actualización:** el instalador espera a que Windows libere el servicio eliminado antes de recrearlo, evitando el error `ERROR_SERVICE_MARKED_FOR_DELETE`; el acceso directo se crea en el escritorio común en instalación administrativa.
 18. **Visor de eventos:** el instalador registra el origen `ONKOS Transfer Service` en el registro Application antes de iniciar el servicio, evitando advertencias por origen inexistente cuando los permisos lo permiten.
 19. **Avisos de autorización:** las solicitudes pendientes usan la categoría de notificación de autorización, separada de los bloqueos de seguridad.
+20. **Confianza automática en la LAN de la clínica:** tras completar un handshake TLS y obtener una huella SHA-256 válida, el servicio registra y autoriza automáticamente el equipo entrante. Un equipo previamente rechazado o bloqueado continúa rechazado. La pestaña Equipos pasa a ser informativa y deja de intentar escribir directamente en el almacén protegido de `ProgramData` desde la UI, eliminando el error de ACL al pulsar Aprobar.
+21. **Pruebas de confianza automática:** se añadieron pruebas de política para alta automática, transición de Pendiente a Aprobado, persistencia de Rechazado y precedencia de bloqueo.
 20. **Espacio de extracción:** el receptor calcula el tamaño descomprimido del paquete y comprueba el espacio disponible antes de extraerlo; se añadieron pruebas para tamaño expandido y rechazo de ZIP traversal.
 
 ## Validaciones automatizadas
@@ -43,9 +45,9 @@ El workflow de Windows compila en Release/AnyCPU:
 - `ONKOS.UI`
 - `ONKOS.Tests`
 
-La suite de consola cubre reglas de rutas, hash, broadcast, caché, cola, notificaciones, estados de confianza, formato de huella, extensión de paquete, decodificación de cadenas acotadas, tamaño expandido y rechazo de rutas ZIP maliciosas.
+La suite de consola cubre reglas de rutas, hash, broadcast, caché, cola, notificaciones, estados de confianza, formato de huella, extensión de paquete, decodificación de cadenas acotadas, tamaño expandido, rechazo de rutas ZIP maliciosas y política de confianza automática.
 
-**Importante:** los workflows de los commits `5692aa3`, `745995b`, `514e6f8`, `142ca2b` y `8609bef` finalizaron correctamente. El commit más reciente debe validarse por separado cuando termine su ejecución.
+**Importante:** los workflows de los commits `5692aa3`, `745995b`, `514e6f8`, `142ca2b`, `8609bef`, `3809ced`, `38970b6`, `f266aec` y `a698e40` finalizaron correctamente. La validación automatizada de la política de confianza automática está asociada a los commits `749510b` y `e43433b`; debe comprobarse su workflow antes de distribuir el instalador.
 
 ## Riesgos pendientes que requieren trabajo adicional
 
@@ -55,9 +57,9 @@ La suite de consola cubre reglas de rutas, hash, broadcast, caché, cola, notifi
 
 No se ha cambiado este diseño porque la UI y el servicio comparten actualmente la misma identidad; restringir la ACL sin separar las identidades podría impedir que la UI envíe o que el servicio reciba. La solución correcta requiere separar la identidad TLS del servicio (privada para LocalService/SYSTEM) de la identidad cliente de cada usuario, o implantar un almacén de certificados con permisos de clave privada bien definidos.
 
-### Alto — confianza inicial TLS
+### Alto — confianza inicial TLS y política de alta automática
 
-Los callbacks de validación de `SslStream` aceptan el certificado durante el handshake porque se usan certificados autofirmados. La huella se valida después mediante aprobación entrante y fijación TOFU saliente. La fijación protege conexiones posteriores, pero la primera conexión no está protegida contra un intermediario que suplante al destino. Se requiere verificación fuera de banda de la huella o una PKI interna.
+La política solicitada autoriza automáticamente la primera identidad TLS válida que llegue al servicio, excepto equipos/huellas bloqueados explícitamente. El firewall del instalador limita TCP/5050 y UDP/5051 a `LocalSubnet` en perfiles privados/de dominio. Esto elimina la aprobación manual, pero **no demuestra criptográficamente que el instalador sea oficial ni que el equipo pertenezca realmente a la clínica**: otro equipo que alcance esa subred y ejecute un cliente compatible podría intentar registrarse. Para un despliegue con garantía fuerte de pertenencia se requiere una PKI interna o un mecanismo de enrolamiento con credencial de instalación protegida. La fijación TOFU saliente conserva la detección de cambios de certificado después del primer contacto.
 
 ### Alto — reinicio de confianza del destinatario
 
