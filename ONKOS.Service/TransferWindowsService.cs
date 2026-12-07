@@ -441,7 +441,10 @@ namespace ONKOS.Service
                 CleanupPartialFile(partPath);
                 if (receivedItemNames.Count == 0)
                     CleanupEmptySenderFolder(senderFolder);
-                FileLogger.Instance.Warn("Service.TLS", $"Fallo de autenticación TLS desde {remoteIp}: {authEx.Message}");
+                FileLogger.Instance.Error(
+                    "Service.TLS",
+                    $"Fallo de autenticación TLS desde {remoteIp}. SO={Environment.OSVersion.Version}; .NET={Environment.Version}; TLS solicitado=1.2.",
+                    authEx);
             }
             catch (Exception ex)
             {
