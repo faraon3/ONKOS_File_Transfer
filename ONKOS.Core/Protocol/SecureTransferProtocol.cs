@@ -224,6 +224,47 @@ namespace ONKOS.Core.Protocol
             return isFolderPackage ? cleanName + ".onkosfolder" : cleanName;
         }
 
+        public static string ReadBoundedString(BinaryReader reader, int maxUtf8Bytes)
+        {
+            if (reader == null)
+                throw new ArgumentNullException(nameof(reader));
+            if (maxUtf8Bytes < 0)
+                throw new ArgumentOutOfRangeException(nameof(maxUtf8Bytes));
+
+            int byteLength = 0;
+            int shift = 0;
+            for (int i = 0; i < 5; i++)
+            {
+                byte value = reader.ReadByte();
+                if (i == 4 && (value & 0xF0) != 0)
+                    throw new InvalidDataException("Longitud de cadena inválida en el protocolo.");
+
+                byteLength |= (value & 0x7F) << shift;
+                if ((value & 0x80) == 0)
+                {
+                    if (byteLength < 0 || byteLength > maxUtf8Bytes)
+                        throw new InvalidDataException("La cadena recibida excede el tamaño máximo permitido.");
+
+                    byte[] bytes = reader.ReadBytes(byteLength);
+                    if (bytes.Length != byteLength)
+                        throw new EndOfStreamException("La cadena del protocolo llegó incompleta.");
+
+                    try
+                    {
+                        return new UTF8Encoding(false, true).GetString(bytes);
+                    }
+                    catch (DecoderFallbackException ex)
+                    {
+                        throw new InvalidDataException("La cadena recibida no contiene UTF-8 válido.", ex);
+                    }
+                }
+
+                shift += 7;
+            }
+
+            throw new InvalidDataException("Prefijo de longitud de cadena inválido.");
+        }
+
         public static void WriteHeader(BinaryWriter writer, string senderName, string senderArea, string machineName, int itemCount)
         {
             writer.Write(ProtocolMagic);
@@ -242,13 +283,13 @@ namespace ONKOS.Core.Protocol
             out int itemCount,
             TransferLimits limits)
         {
-            string magic = reader.ReadString();
+            string magic = ReadBoundedString(reader, 32);
             if (!string.Equals(magic, ProtocolMagic, StringComparison.Ordinal))
                 throw new InvalidDataException("Versión o cabecera de protocolo no compatible.");
 
-            senderName = (reader.ReadString() ?? string.Empty).Trim();
-            senderArea = (reader.ReadString() ?? string.Empty).Trim();
-            machineName = (reader.ReadString() ?? string.Empty).Trim();
+            senderName = ReadBoundedString(reader, 512).Trim();
+            senderArea = ReadBoundedString(reader, 512).Trim();
+            machineName = ReadBoundedString(reader, 256).Trim();
             itemCount = reader.ReadInt32();
 
             if (itemCount <= 0 || itemCount > limits.MaxFileCount)
@@ -266,9 +307,9 @@ namespace ONKOS.Core.Protocol
 
         public static ManifestItem ReadAndValidateManifestItem(BinaryReader reader, TransferLimits limits, long accumulatedBatchBytes)
         {
-            string rawRel = reader.ReadString();
+            string rawRel = ReadBoundedString(reader, 1024);
             long sizeBytes = reader.ReadInt64();
-            string sha256 = (reader.ReadString() ?? string.Empty).Trim().ToLowerInvariant();
+            string sha256 = ReadBoundedString(reader, 64).Trim().ToLowerInvariant();
             bool isDir = reader.ReadBoolean();
 
             string safeRel = NormalizeAndValidateRelativePath(rawRel, limits);

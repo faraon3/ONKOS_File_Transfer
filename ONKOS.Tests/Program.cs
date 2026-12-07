@@ -75,7 +75,25 @@ namespace ONKOS.Tests
                     PeerAuthorizationStore.IsValidSha256Fingerprint("AA:BB:CC:DD"))
                     throw new InvalidOperationException("Falló la validación estricta de huella SHA-256.");
 
-                // 3c. Los paquetes de carpetas deben usar la extensión que espera el receptor.
+                // 3c. El protocolo rechaza cadenas excesivas antes de reservar memoria.
+                using (var wire = new MemoryStream())
+                using (var writer = new BinaryWriter(wire, Encoding.UTF8, true))
+                {
+                    writer.Write(new string('X', 40));
+                    writer.Flush();
+                    wire.Position = 0;
+                    bool oversizedRejected = false;
+                    try
+                    {
+                        using (var reader = new BinaryReader(wire, Encoding.UTF8, true))
+                            SecureTransferProtocol.ReadBoundedString(reader, 16);
+                    }
+                    catch (InvalidDataException) { oversizedRejected = true; }
+                    if (!oversizedRejected)
+                        throw new InvalidOperationException("No se rechazó una cadena de protocolo demasiado larga.");
+                }
+
+                // 3d. Los paquetes de carpetas deben usar la extensión que espera el receptor.
                 if (SecureTransferProtocol.BuildWireFileName("Documentos", true) != "Documentos.onkosfolder" ||
                     SecureTransferProtocol.BuildWireFileName("informe.pdf", false) != "informe.pdf")
                     throw new InvalidOperationException("Falló la construcción del nombre de envío.");

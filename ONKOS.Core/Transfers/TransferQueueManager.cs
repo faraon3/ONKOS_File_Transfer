@@ -791,11 +791,11 @@ namespace ONKOS.Core.Transfers
                             SecureTransferProtocol.WriteManifestItem(writer, item);
                             writer.Flush();
 
-                            string ackStatus = reader.ReadString();
+                            string ackStatus = SecureTransferProtocol.ReadBoundedString(reader, 32);
                             if (!string.Equals(ackStatus, "OK", StringComparison.Ordinal))
                             {
                                 string reason = string.Empty;
-                                try { reason = reader.ReadString(); } catch { }
+                                try { reason = SecureTransferProtocol.ReadBoundedString(reader, 1024); } catch { }
                                 throw new InvalidDataException(string.IsNullOrWhiteSpace(reason) ? "El equipo destino no aceptó el envío." : reason);
                             }
 
@@ -835,7 +835,7 @@ namespace ONKOS.Core.Transfers
                             }
 
                             await ssl.FlushAsync(token).ConfigureAwait(false);
-                            string finalAck = reader.ReadString();
+                            string finalAck = SecureTransferProtocol.ReadBoundedString(reader, 32);
                             if (!string.Equals(finalAck, "DONE", StringComparison.Ordinal))
                                 throw new IOException($"Respuesta final inesperada del receptor: {finalAck}");
 
