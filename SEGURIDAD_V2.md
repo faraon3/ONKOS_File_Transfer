@@ -4,9 +4,10 @@
 
 1. **Canal cifrado con TLS 1.2+ y autenticación mutua:**
    * Las transferencias por TCP (`5050`) negocian TLS 1.2+ mediante `SslStream`, exigiendo identidad del equipo y verificación de huella SHA-256 tanto en cliente como en servidor.
-2. **Autorización por huella SHA-256 y políticas del receptor:**
-   * `PeerAuthorizationStore` administra el estado de confianza de los equipos (`Authorized`, pendiente, bloqueado/revocado) por huella SHA-256.
-   * `ReceiverPolicyStore` permite exigir aceptación automática de equipos autorizados o bloquear remitentes específicos por huella o IP antes de recibir datos.
+2. **Autorización explícita por huella SHA-256 y políticas del receptor:**
+   * Los equipos desconocidos quedan en estado **Pendiente**; el administrador debe aprobarlos desde **Actividad > Equipos** antes de recibir archivos.
+   * Los equipos bloqueados por huella o IP se rechazan antes de escribir el contenido. La opción `Autoaceptar equipos autorizados` solo permite recibir de equipos previamente aprobados.
+   * El remitente fija la primera huella observada de cada destino (TOFU) y bloquea cambios posteriores de certificado. La primera conexión todavía requiere verificación confiable de identidad fuera de banda para resistir un intermediario activo.
 3. **Validación estricta de rutas e integridad:**
    * `SecureTransferProtocol` normaliza y valida rutas relativas bloqueando secuencias `..`, rutas absolutas, caracteres inválidos y nombres reservados de Windows, evitando *path traversal* al guardar archivos o extraer paquetes `.onkosfolder`.
    * Cada archivo se escribe primero en un temporal `.part`, se calcula su hash **SHA-256** durante la transmisión y solo se mueve al destino final si el hash coincide y no existe conflicto de sobrescritura por defecto.
