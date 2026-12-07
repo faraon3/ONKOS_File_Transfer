@@ -178,6 +178,14 @@ namespace ONKOS.Core.Security
                 : PeerTrustState.Rejected;
         }
 
+        public static PeerTrustStatus ResolveAutomaticTrustStatus(bool blocked, PeerTrustStatus? existingStatus)
+        {
+            if (blocked || existingStatus == PeerTrustStatus.Rejected)
+                return PeerTrustStatus.Rejected;
+
+            return PeerTrustStatus.Approved;
+        }
+
         public static bool IsApproved(string fingerprint)
         {
             return GetTrustState(fingerprint) == PeerTrustState.Approved;
@@ -240,9 +248,10 @@ namespace ONKOS.Core.Security
                     // Clinic deployment policy: valid ONKOS TLS identities are trusted on first
                     // contact. An explicit rejection remains in force until an administrator
                     // removes the rejection through the protected service-side policy.
-                    if (existing.Status != PeerTrustStatus.Rejected)
+                    PeerTrustStatus automaticStatus = ResolveAutomaticTrustStatus(false, existing.Status);
+                    if (automaticStatus == PeerTrustStatus.Approved)
                     {
-                        existing.Status = PeerTrustStatus.Approved;
+                        existing.Status = automaticStatus;
                         existing.UpdatedUtc = now;
                         existing.UpdatedBy = "AutoConfianza ONKOS";
                     }
@@ -258,7 +267,7 @@ namespace ONKOS.Core.Security
                     Area = (area ?? string.Empty).Trim(),
                     LastIp = (ipAddress ?? string.Empty).Trim(),
                     MachineName = (machineName ?? string.Empty).Trim(),
-                    Status = PeerTrustStatus.Approved,
+                    Status = ResolveAutomaticTrustStatus(false, null),
                     FirstSeenUtc = now,
                     LastSeenUtc = now,
                     UpdatedUtc = now,

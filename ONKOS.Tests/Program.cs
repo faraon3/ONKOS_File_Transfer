@@ -120,6 +120,12 @@ namespace ONKOS.Tests
                     PeerAuthorizationStore.IsValidSha256Fingerprint("AA:BB:CC:DD"))
                     throw new InvalidOperationException("Falló la validación estricta de huella SHA-256.");
 
+                if (PeerAuthorizationStore.ResolveAutomaticTrustStatus(false, null) != PeerTrustStatus.Approved ||
+                    PeerAuthorizationStore.ResolveAutomaticTrustStatus(false, PeerTrustStatus.Pending) != PeerTrustStatus.Approved ||
+                    PeerAuthorizationStore.ResolveAutomaticTrustStatus(false, PeerTrustStatus.Rejected) != PeerTrustStatus.Rejected ||
+                    PeerAuthorizationStore.ResolveAutomaticTrustStatus(true, PeerTrustStatus.Approved) != PeerTrustStatus.Rejected)
+                    throw new InvalidOperationException("Falló la política de autorización automática de equipos ONKOS.");
+
                 // 3c. El protocolo rechaza cadenas excesivas antes de reservar memoria.
                 using (var wire = new MemoryStream())
                 using (var writer = new BinaryWriter(wire, Encoding.UTF8, true))
