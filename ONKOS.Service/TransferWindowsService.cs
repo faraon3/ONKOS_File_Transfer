@@ -242,12 +242,39 @@ namespace ONKOS.Service
                         ? $"{senderName} ({remoteIp})"
                         : $"{senderName} — {senderArea} ({remoteIp})";
 
-                    PeerAuthorizationStore.RecordOrGetIncomingStatus(
-                        senderFingerprint,
-                        senderName,
-                        senderArea,
-                        remoteIp,
-                        machineName);
+                    string blockedReason;
+                    bool blocked = ReceiverPolicyStore.IsBlocked(senderFingerprint, remoteIp, out blockedReason);
+                    PeerTrustStatus trustStatus = blocked
+                        ? PeerTrustStatus.Rejected
+                        : PeerAuthorizationStore.RecordOrGetIncomingStatus(
+                            senderFingerprint,
+                            senderName,
+                            senderArea,
+                            remoteIp,
+                            machineName);
+
+                    ReceiverPolicy receiverPolicy = ReceiverPolicyStore.Load();
+                    bool incomingAllowed = !blocked &&
+                        trustStatus == PeerTrustStatus.Approved &&
+                        receiverPolicy.AutoAcceptAuthorized;
+
+                    string incomingBlockReason = blocked
+                        ? blockedReason
+                        : (trustStatus == PeerTrustStatus.Rejected
+                            ? "Este equipo está bloqueado en el receptor."
+                            : (trustStatus == PeerTrustStatus.Pending
+                                ? "El equipo está pendiente de aprobación. Solicita al administrador que lo autorice en Actividad > Equipos."
+                                : "La aceptación automática de equipos autorizados está desactivada en el receptor."));
+
+                    if (!incomingAllowed)
+                    {
+                        NotificationCenterStore.PublishGrouped(
+                            NotificationCategory.SecurityChange,
+                            "peer-pending-" + senderFingerprint,
+                            trustStatus == PeerTrustStatus.Pending ? "Solicitud de equipo pendiente" : "Conexión de equipo bloqueada",
+                            senderLabel,
+                            incomingBlockReason);
+                    }
 
                     string inboxFolder;
                     string inboxError;
@@ -265,9 +292,17 @@ namespace ONKOS.Service
                         ManifestItem manifest = SecureTransferProtocol.ReadAndValidateManifestItem(reader, _limits, accumulatedBatchBytes);
                         accumulatedBatchBytes += manifest.SizeBytes;
 
+                        if (!incomingAllowed)
+                        {
+                            writer.Write("ERR_AUTH");
+                            writer.Write(incomingBlockReason);
+                            writer.Flush();
+                            throw new UnauthorizedAccessException(incomingBlockReason);
+                        }
+
                         itemName = manifest.RelativePath;
-                        recordedSize = manifest.SizeBytes;
                         transferStarted = true;
+                        recordedSize = manifest.SizeBytes;
 
                         string spaceReason;
                         if (!PathAndAclHelper.HasEnoughFreeSpace(inboxFolder, manifest.SizeBytes, out spaceReason))
@@ -336,6 +371,10 @@ namespace ONKOS.Service
                             !string.Equals(computedSha256, manifest.Sha256Hex, StringComparison.OrdinalIgnoreCase))
                             throw new InvalidDataException($"Fallo de integridad SHA-256 en '{itemName}'.");
 
+                        bool isFolderPackage = string.Equals(Path.GetExtension(desiredDest), ".onkosfolder", StringComparison.OrdinalIgnoreCase);
+                        if (isFolderPackage)
+                            SecureTransferProtocol.ValidateArchiveSafety(partPath, manifest.SizeBytes, _limits);
+
                         finalDest = SecureTransferProtocol.GetNonOverwritingPath(desiredDest);
                         File.Move(partPath, finalDest);
                         partPath = null;
@@ -344,11 +383,8 @@ namespace ONKOS.Service
                         long recordedItemSize = manifest.SizeBytes;
                         string recordedPath = finalDest;
 
-                        if (string.Equals(Path.GetExtension(finalDest), ".onkosfolder", StringComparison.OrdinalIgnoreCase))
-                        {
-                            SecureTransferProtocol.ValidateArchiveSafety(finalDest, manifest.SizeBytes, _limits);
+                        if (isFolderPackage)
                             recordedPath = ExtractSafeFolder(finalDest, senderFolder, out recordedName, out recordedItemSize);
-                        }
 
                         writer.Write("DONE");
                         writer.Flush();
