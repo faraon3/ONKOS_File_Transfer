@@ -55,7 +55,7 @@ Filename: "icacls.exe"; Parameters: """{commonappdata}\ONKOS\security"" /inherit
 Filename: "sc.exe"; Parameters: "create {#MyServiceName} binPath= ""{app}\Servicio\{#MyServiceExeName}"" obj= ""NT AUTHORITY\LocalService"" start= delayed-auto DisplayName= ""ONKOS Transfer Service"""; Flags: runhidden
 Filename: "sc.exe"; Parameters: "description {#MyServiceName} ""Servicio local cifrado (TLS 1.2) de recepción de archivos de ONKOS en puerto TCP 5050."""; Flags: runhidden
 Filename: "sc.exe"; Parameters: "failure {#MyServiceName} reset= 86400 actions= restart/5000/restart/5000/restart/5000"; Flags: runhidden
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""$s='ONKOS Transfer Service'; if (-not [System.Diagnostics.EventLog]::SourceExists($s)) { [System.Diagnostics.EventLog]::CreateEventSource($s,'Application') }"""; Flags: runhidden waituntilterminated skipifdoesntexist
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""[System.Diagnostics.EventLog]::SourceExists('ONKOS Transfer Service') -or [System.Diagnostics.EventLog]::CreateEventSource('ONKOS Transfer Service','Application')"""; Flags: runhidden waituntilterminated skipifdoesntexist
 Filename: "sc.exe"; Parameters: "start {#MyServiceName}"; Flags: runhidden
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""ONKOS Transfer TCP 5050"""; Flags: runhidden
 Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""ONKOS Transfer TCP 5050"" dir=in action=allow protocol=TCP localport=5050 remoteip=LocalSubnet profile=private,domain"; Flags: runhidden
