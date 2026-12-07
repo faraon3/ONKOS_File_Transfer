@@ -93,7 +93,21 @@ namespace ONKOS.Tests
                 if (!zipTraversalRejected)
                     throw new InvalidOperationException("No se bloqueó una ruta traversal dentro del ZIP.");
 
-                // 3b. Reglas de confianza: equipos desconocidos quedan pendientes.
+                // 3b. Las huellas de destinos salientes se guardan en el perfil del usuario,
+                // no en la carpeta de seguridad de ProgramData protegida contra escritura.
+                string expectedKnownTargetsRoot = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ONKOS");
+                if (!PeerAuthorizationStore.KnownTargetsPath.StartsWith(
+                    expectedKnownTargetsRoot + Path.DirectorySeparatorChar,
+                    StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Las huellas de destinatarios no están en el perfil local del usuario.");
+
+                if (string.Equals(PeerAuthorizationStore.KnownTargetsPath,
+                    Path.Combine(DeviceIdentityStore.SecurityDirectory, "destinos_conocidos.dat"),
+                    StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Las huellas de destinatarios no deben escribirse en la carpeta protegida de certificados.");
+
+                // 3c. Reglas de confianza: equipos desconocidos quedan pendientes.
                 if (PeerAuthorizationStore.ToTrustState(null) != PeerTrustState.Pending ||
                     PeerAuthorizationStore.ToTrustState(PeerTrustStatus.Pending) != PeerTrustState.Pending ||
                     PeerAuthorizationStore.ToTrustState(PeerTrustStatus.Rejected) != PeerTrustState.Rejected ||

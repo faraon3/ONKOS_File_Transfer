@@ -58,7 +58,15 @@ namespace ONKOS.Core.Security
         public static string AuthorizedPeersPath =>
             Path.Combine(DeviceIdentityStore.SecurityDirectory, "equipos_autorizados.dat");
 
+        // Outgoing trust pins belong to the interactive user, not the machine-wide
+        // security directory used by the Windows service and its private certificate.
+        public static string KnownTargetsDirectory =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ONKOS", "security");
+
         public static string KnownTargetsPath =>
+            Path.Combine(KnownTargetsDirectory, "destinos_conocidos.dat");
+
+        private static string LegacyKnownTargetsPath =>
             Path.Combine(DeviceIdentityStore.SecurityDirectory, "destinos_conocidos.dat");
 
 
@@ -361,7 +369,11 @@ namespace ONKOS.Core.Security
 
         private static void WriteAtomicFile(string targetPath, byte[] bytes)
         {
-            Directory.CreateDirectory(DeviceIdentityStore.SecurityDirectory);
+            string targetDirectory = Path.GetDirectoryName(targetPath);
+            if (string.IsNullOrWhiteSpace(targetDirectory))
+                throw new InvalidOperationException("La ruta de almacenamiento no tiene una carpeta válida.");
+
+            Directory.CreateDirectory(targetDirectory);
             string tmpPath = targetPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllBytes(tmpPath, bytes ?? Array.Empty<byte>());
 
@@ -483,10 +495,16 @@ namespace ONKOS.Core.Security
             var result = new List<KnownTargetRecord>();
             try
             {
-                if (!File.Exists(KnownTargetsPath))
+                // Migrate the previous machine-wide file on first use so existing
+                // destination pins remain enforced after upgrading this version.
+                string sourcePath = File.Exists(KnownTargetsPath)
+                    ? KnownTargetsPath
+                    : LegacyKnownTargetsPath;
+
+                if (!File.Exists(sourcePath))
                     return result;
 
-                byte[] raw = File.ReadAllBytes(KnownTargetsPath);
+                byte[] raw = File.ReadAllBytes(sourcePath);
                 byte[] plain = UnprotectPayload(raw);
                 if (plain == null || plain.Length == 0)
                     return result;
@@ -506,7 +524,7 @@ namespace ONKOS.Core.Security
 
                         string key = (parts[0] ?? string.Empty).Trim();
                         string fp = NormalizeFingerprint(parts[1]);
-                        if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(fp))
+                        if (string.IsNullOrEmpty(key) || !IsValidSha256Fingerprint(fp))
                             continue;
 
                         long firstTicks = 0L, verTicks = 0L;
@@ -523,6 +541,13 @@ namespace ONKOS.Core.Security
                             LastVerifiedUtc = verTicks > 0L ? new DateTime(verTicks, DateTimeKind.Utc) : DateTime.UtcNow
                         });
                     }
+                }
+
+                if (string.Equals(sourcePath, LegacyKnownTargetsPath, StringComparison.OrdinalIgnoreCase) &&
+                    result.Count > 0)
+                {
+                    SaveKnownTargetsUnlocked(result);
+                    FileLogger.Instance.Info("Security.Auth", "Se migraron las huellas de destinatarios al perfil del usuario.");
                 }
             }
             catch (Exception ex)
