@@ -107,7 +107,8 @@ namespace ONKOS.Tests
                     StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Las huellas de destinatarios no deben escribirse en la carpeta protegida de certificados.");
 
-                // 3c. Reglas de confianza: equipos desconocidos quedan pendientes.
+                // 3c. Política de confianza automática: los equipos ONKOS nuevos se autorizan
+                // al presentar una identidad TLS válida; los rechazados siguen bloqueados.
                 if (PeerAuthorizationStore.ToTrustState(null) != PeerTrustState.Pending ||
                     PeerAuthorizationStore.ToTrustState(PeerTrustStatus.Pending) != PeerTrustState.Pending ||
                     PeerAuthorizationStore.ToTrustState(PeerTrustStatus.Rejected) != PeerTrustState.Rejected ||

@@ -383,29 +383,9 @@ namespace ONKOS.UI
                     Margin = new Padding(0, 0, 0, 8)
                 };
 
-                var btnApprove = new Button
-                {
-                    Text = "Aprobar",
-                    Size = new Size(76, 28),
-                    Location = new Point(width - 166, 19),
-                    Enabled = captured.Status != PeerTrustStatus.Approved,
-                    TabStop = true
-                };
-                ThemeManager.ConfigureSmoothButton(btnApprove, _palette, ButtonVariant.Primary, 8);
-                btnApprove.Click += (s, e) => UpdatePeerTrust(captured, PeerTrustStatus.Approved);
-
-                var btnReject = new Button
-                {
-                    Text = "Bloquear",
-                    Size = new Size(76, 28),
-                    Location = new Point(width - 84, 19),
-                    Enabled = captured.Status != PeerTrustStatus.Rejected,
-                    TabStop = true
-                };
-                ThemeManager.ConfigureSmoothButton(btnReject, _palette, ButtonVariant.Danger, 8);
-                btnReject.Click += (s, e) => UpdatePeerTrust(captured, PeerTrustStatus.Rejected);
-
-                card.Controls.AddRange(new Control[] { btnApprove, btnReject });
+                // Device trust is handled automatically by the Windows service after a
+                // valid TLS identity is presented. The UI is read-only here because the
+                // protected ProgramData authorization store must not be writable by Users.
 
                 card.Paint += (s, e) =>
                 {
@@ -433,7 +413,7 @@ namespace ONKOS.UI
                     }
                     else if (captured.Status == PeerTrustStatus.Pending)
                     {
-                        statusText = "Pendiente de aprobación";
+                        statusText = "Pendiente de conexión";
                         stColor = _palette.StatusWarning;
                         iconKind = LineIconKind.PauseIcon;
                     }

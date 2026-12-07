@@ -237,8 +237,16 @@ namespace ONKOS.Core.Security
                     if (!string.IsNullOrWhiteSpace(machineName)) existing.MachineName = machineName.Trim();
                     existing.LastSeenUtc = now;
 
-                    // Receiving a connection must never silently approve a pending device.
-                    // Only the explicit Equipos > Aprobar action may change its trust state.
+                    // Clinic deployment policy: valid ONKOS TLS identities are trusted on first
+                    // contact. An explicit rejection remains in force until an administrator
+                    // removes the rejection through the protected service-side policy.
+                    if (existing.Status != PeerTrustStatus.Rejected)
+                    {
+                        existing.Status = PeerTrustStatus.Approved;
+                        existing.UpdatedUtc = now;
+                        existing.UpdatedBy = "AutoConfianza ONKOS";
+                    }
+
                     SaveAllUnlocked(list);
                     return existing.Status;
                 }
@@ -250,11 +258,11 @@ namespace ONKOS.Core.Security
                     Area = (area ?? string.Empty).Trim(),
                     LastIp = (ipAddress ?? string.Empty).Trim(),
                     MachineName = (machineName ?? string.Empty).Trim(),
-                    Status = PeerTrustStatus.Pending,
+                    Status = PeerTrustStatus.Approved,
                     FirstSeenUtc = now,
                     LastSeenUtc = now,
                     UpdatedUtc = now,
-                    UpdatedBy = "Solicitud entrante"
+                    UpdatedBy = "AutoConfianza ONKOS"
                 };
 
                 list.Add(created);
