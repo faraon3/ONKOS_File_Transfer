@@ -530,7 +530,8 @@ namespace ONKOS.Core.Transfers
 
                 try
                 {
-                    ZipFile.CreateFromDirectory(fullPath, zipPath, CompressionLevel.Fastest, includeBaseDirectory: true);
+                    // The receiver creates the destination folder; archive only its contents to avoid a duplicated root directory.
+                    ZipFile.CreateFromDirectory(fullPath, zipPath, CompressionLevel.Fastest, includeBaseDirectory: false);
 
                     var info = new FileInfo(zipPath);
                     SecureTransferProtocol.ValidateArchiveSafety(zipPath, info.Length, _limits);
