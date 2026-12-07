@@ -73,6 +73,7 @@
     <Compile Include="ThemeManager.cs" />
     <Compile Include="UiResources.cs" />
     <Compile Include="VisualToastForm.cs" />
+    <Compile Include="WindowsToastNotifier.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="app.manifest" />

@@ -1764,8 +1764,11 @@ namespace ONKOS.UI
                     NotificationPreferences prefs = NotificationCenterStore.LoadPreferences();
                     if (IsCategoryEnabled(prefs, latest.Category))
                     {
-                        var toast = new VisualToastForm(latest, prefs.ToastDurationSeconds, () => OpenActivityWindow("Todo"));
-                        toast.Show();
+                        if (!WindowsToastNotifier.TryShow(latest))
+                        {
+                            var toast = new VisualToastForm(latest, prefs.ToastDurationSeconds, () => OpenActivityWindow("Todo"));
+                            toast.Show();
+                        }
                     }
                 }
             }

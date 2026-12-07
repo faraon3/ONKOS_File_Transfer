@@ -107,6 +107,12 @@ namespace ONKOS.Tests
                     StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Las huellas de destinatarios no deben escribirse en la carpeta protegida de certificados.");
 
+                string expectedInbox = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments),
+                    "ONKOS Transfer");
+                if (!string.Equals(PathAndAclHelper.DefaultInboxFolder, expectedInbox, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("La carpeta de recibidos no apunta a Documentos públicos\\ONKOS Transfer.");
+
                 // 3c. Política de confianza automática: los equipos ONKOS nuevos se autorizan
                 // al presentar una identidad TLS válida; los rechazados siguen bloqueados.
                 if (PeerAuthorizationStore.ToTrustState(null) != PeerTrustState.Pending ||

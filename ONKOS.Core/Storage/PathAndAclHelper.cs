@@ -14,7 +14,16 @@ namespace ONKOS.Core.Storage
         public static string BaseDataFolder => RootDataDirectory;
         public static string SecurityDirectory => Path.Combine(RootDataDirectory, "security");
         public static string LogsFolder => Path.Combine(RootDataDirectory, "logs");
-        public static string InboxDirectory => Path.Combine(RootDataDirectory, "Inbox");
+        public static string InboxDirectory
+        {
+            get
+            {
+                string commonDocuments = Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments);
+                if (string.IsNullOrWhiteSpace(commonDocuments))
+                    commonDocuments = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents");
+                return Path.Combine(commonDocuments, "ONKOS Transfer");
+            }
+        }
         public static string DefaultInboxFolder => InboxDirectory;
 
         public static string ProfileFilePath => Path.Combine(RootDataDirectory, "perfil.txt");
@@ -172,29 +181,51 @@ namespace ONKOS.Core.Storage
             if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
                 return;
 
-            try
-            {
-                var dirInfo = new DirectoryInfo(directoryPath);
-                var acl = new DirectorySecurity();
-                acl.SetAccessRuleProtection(isProtected: false, preserveInheritance: true);
+            var dirInfo = new DirectoryInfo(directoryPath);
+            var acl = new DirectorySecurity();
+            // Protect the ONKOS root from accidental removal while allowing normal
+            // file/folder management inside it through inherited child permissions.
+            acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
 
-                var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-                var adminsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-                var localServiceSid = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
-                var usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+            var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            var adminsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            var localServiceSid = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
+            var usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
 
-                InheritanceFlags inheritFlags = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+            InheritanceFlags inheritFlags = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+            acl.AddAccessRule(new FileSystemAccessRule(systemSid, FileSystemRights.FullControl, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
+            acl.AddAccessRule(new FileSystemAccessRule(adminsSid, FileSystemRights.FullControl, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
+            acl.AddAccessRule(new FileSystemAccessRule(localServiceSid, FileSystemRights.Modify, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
 
-                acl.AddAccessRule(new FileSystemAccessRule(systemSid, FileSystemRights.FullControl, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
-                acl.AddAccessRule(new FileSystemAccessRule(adminsSid, FileSystemRights.FullControl, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
-                acl.AddAccessRule(new FileSystemAccessRule(localServiceSid, FileSystemRights.Modify, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
-                acl.AddAccessRule(new FileSystemAccessRule(usersSid, FileSystemRights.ReadAndExecute, inheritFlags, PropagationFlags.None, AccessControlType.Allow));
+            // Users can list/open the root and create new items in it, but do not
+            // receive Modify/Delete rights on the root directory itself.
+            FileSystemRights rootCreateRights =
+                FileSystemRights.ReadAndExecute |
+                FileSystemRights.CreateFiles |
+                FileSystemRights.CreateDirectories |
+                FileSystemRights.WriteAttributes |
+                FileSystemRights.WriteExtendedAttributes |
+                FileSystemRights.Synchronize;
+            acl.AddAccessRule(new FileSystemAccessRule(usersSid, rootCreateRights, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow));
 
-                dirInfo.SetAccessControl(acl);
-            }
-            catch
-            {
-            }
+            // Items beneath the root inherit Modify, so users can rename and delete
+            // received files/folders without being granted Modify on the root itself.
+            acl.AddAccessRule(new FileSystemAccessRule(
+                usersSid,
+                FileSystemRights.Modify,
+                inheritFlags,
+                PropagationFlags.InheritOnly,
+                AccessControlType.Allow));
+
+            // Explicitly deny deleting the root directory itself; this rule is not inherited.
+            acl.AddAccessRule(new FileSystemAccessRule(
+                usersSid,
+                FileSystemRights.Delete,
+                InheritanceFlags.None,
+                PropagationFlags.None,
+                AccessControlType.Deny));
+
+            dirInfo.SetAccessControl(acl);
         }
     }
 }

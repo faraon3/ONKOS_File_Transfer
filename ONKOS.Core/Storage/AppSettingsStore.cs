@@ -20,25 +20,28 @@ namespace ONKOS.Core.Storage
             {
                 PathAndAclHelper.EnsureBaseAndLogsFolders();
 
+                string saved = string.Empty;
                 if (File.Exists(PathAndAclHelper.SettingsFilePath))
                 {
-                    string saved = AtomicFileStore.ReadAllTextShared(
+                    saved = AtomicFileStore.ReadAllTextShared(
                         PathAndAclHelper.SettingsFilePath,
                         Encoding.UTF8,
                         SettingsMutex).Trim();
-
-                    if (!string.IsNullOrWhiteSpace(saved))
-                        return saved;
                 }
 
-                string legacyDesktopInbox = Path.Combine(
+                string oldProgramDataInbox = Path.Combine(PathAndAclHelper.RootDataDirectory, "Inbox");
+                string oldDesktopInbox = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
                     "Archivos Recibidos ONKOS");
 
-                string chosen = Directory.Exists(legacyDesktopInbox)
-                    ? legacyDesktopInbox
-                    : PathAndAclHelper.DefaultInboxFolder;
+                bool wasOldDefault =
+                    string.Equals(saved, oldProgramDataInbox, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(saved, oldDesktopInbox, StringComparison.OrdinalIgnoreCase);
 
+                if (!string.IsNullOrWhiteSpace(saved) && !wasOldDefault)
+                    return saved;
+
+                string chosen = PathAndAclHelper.DefaultInboxFolder;
                 AtomicFileStore.WriteAllTextAtomic(
                     PathAndAclHelper.SettingsFilePath,
                     chosen,
