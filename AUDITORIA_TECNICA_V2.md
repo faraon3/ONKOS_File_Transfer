@@ -1,7 +1,7 @@
 # Auditoría técnica — ONKOS File Transfer 2.0
 
 **Rama revisada:** `v2-architecture`  
-**Commit de referencia:** `5cf9e0c051bf9fa8180f3fa970bdff6f94be7c6b`  
+**Commit de referencia:** `8916c351f4c6a27b63209301108a7dd99b9f7f9f`  
 **Fecha:** 2026-12-07
 
 ## Alcance
@@ -28,6 +28,7 @@ La revisión del código y la compilación no sustituyen las pruebas de integrac
 14. **Protocolo de red:** las cadenas UTF-8 recibidas desde TCP tienen límites de tamaño antes de reservar memoria; se añadió una prueba de regresión para cadenas sobredimensionadas.
 15. **Descubrimiento LAN:** se descartan datagramas vacíos, sobredimensionados, con estructura incorrecta o huella SHA-256 inválida.
 16. **Cierre del servicio:** los sockets aceptados tienen una ruta de cierre incluso si el servicio se detiene antes de programar el manejador.
+17. **Instalador/actualización:** el instalador espera a que Windows libere el servicio eliminado antes de recrearlo, evitando el error `ERROR_SERVICE_MARKED_FOR_DELETE`; el acceso directo se crea en el escritorio común en instalación administrativa.
 
 ## Validaciones automatizadas
 
