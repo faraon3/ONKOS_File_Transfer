@@ -422,7 +422,8 @@ namespace ONKOS.Service
                             "recv-" + senderFingerprint,
                             "Archivo recibido",
                             senderLabel,
-                            recordedName);
+                            recordedName,
+                            senderFolder);
 
                         ServiceNotifier.WriteEvent(
                             EventLogEntryType.Information,

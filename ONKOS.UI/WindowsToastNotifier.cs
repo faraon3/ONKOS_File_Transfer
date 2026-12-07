@@ -34,8 +34,15 @@ namespace ONKOS.UI
                 if (string.IsNullOrWhiteSpace(body))
                     body = "Tienes una nueva actividad en ONKOS Transfer.";
 
+                string launch = string.Empty;
+                if (!string.IsNullOrWhiteSpace(record.TargetPath))
+                {
+                    string activationUri = "onkostransfer://open?path=" + Uri.EscapeDataString(record.TargetPath);
+                    launch = " launch=\"" + EscapeXml(activationUri) + "\"";
+                }
+
                 string xml =
-                    "<toast><visual><binding template=\"ToastGeneric\">" +
+                    "<toast" + launch + "><visual><binding template=\"ToastGeneric\">" +
                     "<text>" + title + "</text>" +
                     "<text>" + EscapeXml(body) + "</text>" +
                     "</binding></visual></toast>";

@@ -47,6 +47,11 @@ Name: "{group}\Carpeta Archivos Recibidos ONKOS"; Filename: "{commondocs}\ONKOS 
 Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\onkos.ico"; AppUserModelID: "ONKOS.FileTransfer"; Tasks: desktopicon
 
+[Registry]
+Root: HKLM; Subkey: "Software\\Classes\\onkostransfer"; ValueType: string; ValueName: ""; ValueData: "URL:ONKOS Transfer"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\\Classes\\onkostransfer"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKLM; Subkey: "Software\\Classes\\onkostransfer\\shell\\open\\command"; ValueType: string; ValueName: ""; ValueData: """{app}\\{#MyAppExeName}"" ""%1"""
+
 [Tasks]
 Name: "desktopicon"; Description: "Crear acceso directo en el &Escritorio"; GroupDescription: "Accesos directos adicionales:"
 

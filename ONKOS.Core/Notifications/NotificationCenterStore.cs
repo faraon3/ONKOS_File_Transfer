@@ -40,6 +40,7 @@ namespace ONKOS.Core.Notifications
         public string Title { get; set; }
         public string SenderOrTarget { get; set; }
         public string Detail { get; set; }
+        public string TargetPath { get; set; }
         public bool IsRead { get; set; }
     }
 
@@ -154,7 +155,8 @@ namespace ONKOS.Core.Notifications
             string groupKey,
             string title,
             string senderOrTarget,
-            string detail)
+            string detail,
+            string targetPath = null)
         {
             NotificationPreferences prefs = LoadPreferences();
             if (!IsCategoryEnabled(prefs, category))
@@ -181,6 +183,8 @@ namespace ONKOS.Core.Notifications
                 existingGroup.Title = $"{Sanitize(title)} ({existingGroup.ItemCount} elementos)";
                 if (!string.IsNullOrWhiteSpace(detail))
                     existingGroup.Detail = Sanitize(detail);
+                if (!string.IsNullOrWhiteSpace(targetPath))
+                    existingGroup.TargetPath = Sanitize(targetPath);
 
                 SaveAllInternal(all);
                 return existingGroup;
@@ -196,6 +200,7 @@ namespace ONKOS.Core.Notifications
                 Title = Sanitize(title),
                 SenderOrTarget = Sanitize(senderOrTarget),
                 Detail = Sanitize(detail),
+                TargetPath = Sanitize(targetPath),
                 IsRead = false
             };
 
@@ -280,6 +285,7 @@ namespace ONKOS.Core.Notifications
                         Title = cols[5].Trim(),
                         SenderOrTarget = cols[6].Trim(),
                         Detail = cols[7].Trim(),
+                        TargetPath = cols.Length > 9 ? cols[9].Trim() : string.Empty,
                         IsRead = isRead
                     });
                 }
@@ -307,7 +313,8 @@ namespace ONKOS.Core.Notifications
                     Sanitize(n.Title),
                     Sanitize(n.SenderOrTarget),
                     Sanitize(n.Detail),
-                    n.IsRead ? "true" : "false"));
+                    n.IsRead ? "true" : "false",
+                    Sanitize(n.TargetPath)));
             }
 
             AtomicFileStore.WriteAllTextAtomic(NotificationsFilePath, sb.ToString(), Encoding.UTF8, NotifMutex);

@@ -17,8 +17,11 @@ namespace ONKOS.UI
         private static EventWaitHandle _activateEvent;
 
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
+            if (TryHandleToastActivation(args))
+                return;
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -66,6 +69,45 @@ namespace ONKOS.UI
                 StartActivationWatcher(mainForm);
                 Application.Run(mainForm);
             }
+        }
+
+        private static bool TryHandleToastActivation(string[] args)
+        {
+            if (args == null || args.Length == 0 ||
+                !Uri.TryCreate(args[0], UriKind.Absolute, out Uri activationUri) ||
+                !string.Equals(activationUri.Scheme, "onkostransfer", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(activationUri.Host, "open", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            try
+            {
+                string query = activationUri.Query;
+                string encodedPath = query.StartsWith("?path=", StringComparison.OrdinalIgnoreCase)
+                    ? query.Substring(6)
+                    : string.Empty;
+                string targetPath = Uri.UnescapeDataString(encodedPath);
+                if (!string.IsNullOrWhiteSpace(targetPath) && Directory.Exists(targetPath))
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = "\"" + targetPath + "\"",
+                        UseShellExecute = true
+                    });
+                }
+                else
+                {
+                    string fallback = AppSettingsStore.GetInboxFolder();
+                    if (Directory.Exists(fallback))
+                        Process.Start("explorer.exe", "\"" + fallback + "\"");
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Instance.Warn("ToastActivation", "No se pudo abrir la carpeta de recepción: " + ex.Message);
+            }
+
+            return true;
         }
 
         private static string GetSessionMutexName()
