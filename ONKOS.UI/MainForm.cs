@@ -2422,10 +2422,9 @@ namespace ONKOS.UI
             var recipientGroups = jobs
                 .GroupBy(j => !string.IsNullOrWhiteSpace(j.TargetIp) ? j.TargetIp : (j.TargetLabel ?? string.Empty), StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            int completedDeliveries = jobs.Count(j => j.State == QueueJobState.Completed);
             int uniqueFiles = jobs.Select(j => j.SourcePath).Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             int completedRecipients = recipientGroups.Count(g => g.Any() && g.All(j => j.State == QueueJobState.Completed));
-            _lblSendingProgressTitle.Text = $"{completedDeliveries} entregas · {uniqueFiles} archivos para {recipientGroups.Count} equipos";
+            _lblSendingProgressTitle.Text = $"{completedRecipients} de {recipientGroups.Count} equipos completados · {uniqueFiles} archivos por equipo";
 
             string sig = string.Join(";", jobs.Select(j => $"{BuildJobKey(j)}:{j.State}:{_expandedQueueErrors.ContainsKey(BuildJobKey(j))}"));
             Panel content = _scrollQueue.ContentPanel;
