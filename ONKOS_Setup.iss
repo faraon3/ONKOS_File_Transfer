@@ -32,7 +32,7 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Dirs]
 Name: "{commonappdata}\ONKOS"; Permissions: users-modify
 Name: "{commonappdata}\ONKOS\logs"; Permissions: users-modify
-Name: "{commonappdata}\ONKOS\Inbox"; Permissions: users-modify
+Name: "{commondocs}\ONKOS Transfer"
 Name: "{commonappdata}\ONKOS\security"
 
 [Files]
@@ -43,9 +43,9 @@ Source: "ONKOSFileTransfer\recibidos.ico"; DestDir: "{app}"; Flags: ignoreversio
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\onkos.ico"; AppUserModelID: "ONKOS.FileTransfer"
-Name: "{group}\Carpeta Archivos Recibidos ONKOS"; Filename: "{commonappdata}\ONKOS\Inbox"; IconFilename: "{app}\recibidos.ico"
+Name: "{group}\Carpeta Archivos Recibidos ONKOS"; Filename: "{commondocs}\ONKOS Transfer"; IconFilename: "{app}\recibidos.ico"
 Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\onkos.ico"; Tasks: desktopicon
+Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\onkos.ico"; AppUserModelID: "ONKOS.FileTransfer"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Crear acceso directo en el &Escritorio"; GroupDescription: "Accesos directos adicionales:"
