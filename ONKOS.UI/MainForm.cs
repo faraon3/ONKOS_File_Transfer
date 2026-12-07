@@ -3142,7 +3142,9 @@ namespace ONKOS.UI
                         Size = ClientSize,
                         BackColor = Color.Black,
                         Opacity = 0.42,
-                        Enabled = false,
+                        // Must remain enabled when used as the owner of ShowDialog.
+                        // ShowDialog will disable the owner automatically for the modal lifetime.
+                        Enabled = true,
                         TopMost = false
                     };
                     dimOverlay.Show(this);
