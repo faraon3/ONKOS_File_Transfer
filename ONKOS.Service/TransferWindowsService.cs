@@ -386,7 +386,12 @@ namespace ONKOS.Service
 
                         bool isFolderPackage = string.Equals(Path.GetExtension(desiredDest), ".onkosfolder", StringComparison.OrdinalIgnoreCase);
                         if (isFolderPackage)
-                            SecureTransferProtocol.ValidateArchiveSafety(partPath, manifest.SizeBytes, _limits);
+                        {
+                            long expandedBytes = SecureTransferProtocol.ValidateArchiveSafety(partPath, manifest.SizeBytes, _limits);
+                            string extractionSpaceReason;
+                            if (!PathAndAclHelper.HasEnoughFreeSpace(senderFolder, expandedBytes, out extractionSpaceReason))
+                                throw new IOException("No hay espacio suficiente para extraer la carpeta: " + extractionSpaceReason);
+                        }
 
                         finalDest = SecureTransferProtocol.GetNonOverwritingPath(desiredDest);
                         File.Move(partPath, finalDest);

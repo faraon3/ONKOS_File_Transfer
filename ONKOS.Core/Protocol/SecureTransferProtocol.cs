@@ -333,11 +333,11 @@ namespace ONKOS.Core.Protocol
             };
         }
 
-        public static void ValidateArchiveSafety(string zipPath, long declaredCompressedBytes, TransferLimits limits)
+        public static long ValidateArchiveSafety(string zipPath, long declaredCompressedBytes, TransferLimits limits)
         {
+            long totalUncompressed = 0L;
             using (var archive = System.IO.Compression.ZipFile.OpenRead(zipPath))
             {
-                long totalUncompressed = 0L;
                 int entriesCount = 0;
 
                 foreach (var entry in archive.Entries)
@@ -347,7 +347,7 @@ namespace ONKOS.Core.Protocol
                         throw new InvalidDataException("La carpeta comprimida excede el límite de archivos.");
 
                     NormalizeAndValidateRelativePath(entry.FullName.TrimEnd('/'), limits);
-                    totalUncompressed += entry.Length;
+                    checked { totalUncompressed += entry.Length; }
 
                     if (totalUncompressed > limits.MaxUncompressedBytes)
                         throw new InvalidDataException("El tamaño descomprimido excede el límite permitido (posible zip-bomb).");
@@ -364,6 +364,8 @@ namespace ONKOS.Core.Protocol
                     throw new InvalidDataException("Paquete comprimido con tamaño cero inválido.");
                 }
             }
+
+            return totalUncompressed;
         }
     }
 }
