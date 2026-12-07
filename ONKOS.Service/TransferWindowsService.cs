@@ -280,9 +280,11 @@ namespace ONKOS.Service
                     if (!incomingAllowed)
                     {
                         NotificationCenterStore.PublishGrouped(
-                            NotificationCategory.SecurityChange,
+                            trustStatus == PeerTrustStatus.Pending
+                                ? NotificationCategory.AuthorizationRequest
+                                : NotificationCategory.SecurityChange,
                             "peer-pending-" + senderFingerprint,
-                            trustStatus == PeerTrustStatus.Pending ? "Solicitud de equipo pendiente" : "Conexión de equipo bloqueada",
+                            trustStatus == PeerTrustStatus.Pending ? "Solicitud de autorización" : "Conexión de equipo bloqueada",
                             senderLabel,
                             incomingBlockReason);
                     }
