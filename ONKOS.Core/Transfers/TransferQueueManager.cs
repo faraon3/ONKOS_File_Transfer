@@ -442,18 +442,27 @@ namespace ONKOS.Core.Transfers
             long batchTotalBytes = 0L;
             var preparedByPath = new Dictionary<string, PreparedBatchArtifact>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (string rawPath in paths)
+            try
             {
-                PreparedBatchArtifact prep = PrepareArtifactOnce(rawPath);
-                batchTotalBytes += prep.PayloadBytes;
-                if (batchTotalBytes > _limits.MaxTotalBatchBytes)
+                foreach (string rawPath in paths)
                 {
-                    CleanupPreparedArtifact(prep);
-                    throw new InvalidOperationException(
-                        $"El lote supera el límite total permitido ({FormatBytes(_limits.MaxTotalBatchBytes)}).");
-                }
+                    PreparedBatchArtifact prep = PrepareArtifactOnce(rawPath);
+                    batchTotalBytes += prep.PayloadBytes;
+                    if (batchTotalBytes > _limits.MaxTotalBatchBytes)
+                    {
+                        CleanupPreparedArtifact(prep);
+                        throw new InvalidOperationException(
+                            $"El lote supera el límite total permitido ({FormatBytes(_limits.MaxTotalBatchBytes)}).");
+                    }
 
-                preparedByPath[rawPath] = prep;
+                    preparedByPath[rawPath] = prep;
+                }
+            }
+            catch
+            {
+                foreach (PreparedBatchArtifact prepared in preparedByPath.Values)
+                    CleanupPreparedArtifact(prepared);
+                throw;
             }
 
             DateTime now = DateTime.UtcNow;

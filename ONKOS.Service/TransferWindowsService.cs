@@ -466,38 +466,51 @@ namespace ONKOS.Service
                 : baseName;
 
             string extractRoot = SecureTransferProtocol.GetNonOverwritingPath(Path.Combine(senderFolder, cleanFolderName));
-            Directory.CreateDirectory(extractRoot);
             long sum = 0L;
+            Directory.CreateDirectory(extractRoot);
 
-            using (ZipArchive archive = ZipFile.OpenRead(archivePath))
+            try
             {
-                foreach (ZipArchiveEntry entry in archive.Entries)
+                using (ZipArchive archive = ZipFile.OpenRead(archivePath))
                 {
-                    string safeRel = SecureTransferProtocol.NormalizeAndValidateRelativePath(entry.FullName.TrimEnd('/'), _limits);
-                    string targetPath = SecureTransferProtocol.ResolveSafeDestinationPath(extractRoot, safeRel);
-
-                    if (entry.FullName.EndsWith("/", StringComparison.Ordinal))
+                    foreach (ZipArchiveEntry entry in archive.Entries)
                     {
-                        Directory.CreateDirectory(targetPath);
-                    }
-                    else
-                    {
-                        string parent = Path.GetDirectoryName(targetPath);
-                        if (!string.IsNullOrEmpty(parent))
-                            Directory.CreateDirectory(parent);
+                        string safeRel = SecureTransferProtocol.NormalizeAndValidateRelativePath(entry.FullName.TrimEnd('/'), _limits);
+                        string targetPath = SecureTransferProtocol.ResolveSafeDestinationPath(extractRoot, safeRel);
 
-                        entry.ExtractToFile(targetPath, overwrite: false);
-                        try { sum += new FileInfo(targetPath).Length; }
-                        catch (IOException) { }
+                        if (entry.FullName.EndsWith("/", StringComparison.Ordinal))
+                        {
+                            Directory.CreateDirectory(targetPath);
+                        }
+                        else
+                        {
+                            string parent = Path.GetDirectoryName(targetPath);
+                            if (!string.IsNullOrEmpty(parent))
+                                Directory.CreateDirectory(parent);
+
+                            entry.ExtractToFile(targetPath, overwrite: false);
+                            try { sum += new FileInfo(targetPath).Length; }
+                            catch (IOException) { }
+                        }
                     }
                 }
+
+                try { File.Delete(archivePath); }
+                catch (IOException ex) { FileLogger.Instance.Warn("Service.Receive", $"No se pudo eliminar paquete .onkosfolder ({ex.Message})."); }
+
+                totalBytes = sum;
+                return extractRoot;
             }
-
-            try { File.Delete(archivePath); }
-            catch (IOException ex) { FileLogger.Instance.Warn("Service.Receive", $"No se pudo eliminar paquete .onkosfolder ({ex.Message})."); }
-
-            totalBytes = sum;
-            return extractRoot;
+            catch
+            {
+                // Never leave a half-extracted folder after a failed archive operation.
+                try { if (Directory.Exists(extractRoot)) Directory.Delete(extractRoot, recursive: true); }
+                catch (Exception cleanupEx)
+                {
+                    FileLogger.Instance.Warn("Service.Receive", $"No se pudo limpiar extracción incompleta ({cleanupEx.Message}).");
+                }
+                throw;
+            }
         }
 
         private static string GetSenderFolder(string fingerprint, string remoteIp, string rootFolder)
