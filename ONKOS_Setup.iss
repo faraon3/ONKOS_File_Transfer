@@ -32,7 +32,7 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Dirs]
 Name: "{commonappdata}\ONKOS"; Permissions: users-modify
 Name: "{commonappdata}\ONKOS\logs"; Permissions: users-modify
-Name: "{commondocs}\ONKOS Transfer"
+Name: "{commondocs}\ONKOS Transfer"; Permissions: users-modify; Flags: uninsneveruninstall
 Name: "{commonappdata}\ONKOS\security"
 
 [Files]
