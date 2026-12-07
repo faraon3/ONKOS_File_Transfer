@@ -35,9 +35,12 @@ namespace ONKOS.Core.Security
         {
             Directory.CreateDirectory(SecurityDirectory);
 
+            // The Windows service (LocalService) and desktop UI run under different
+            // identities. Importing the shared PFX into the persistent machine key
+            // store can create account-specific private-key ACLs and break mutual TLS.
+            // Keep the protected PFX as the durable identity and load its key in-memory.
             X509KeyStorageFlags flags =
-                X509KeyStorageFlags.MachineKeySet |
-                X509KeyStorageFlags.PersistKeySet |
+                X509KeyStorageFlags.EphemeralKeySet |
                 X509KeyStorageFlags.Exportable;
 
             if (File.Exists(CertificatePath))
