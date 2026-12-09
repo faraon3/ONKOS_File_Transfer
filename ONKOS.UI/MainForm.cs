@@ -1395,32 +1395,56 @@ namespace ONKOS.UI
 
         private List<PeerInfo> LoadDeduplicatedPeers()
         {
-            var result = new List<PeerInfo>();
-            var discoveredIps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var discoveredNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // La misma máquina puede anunciarse varias veces (por interfaces/redescubrimiento)
+            // o conservar contactos antiguos con una huella anterior. En la lista visual
+            // debe existir una sola tarjeta por IP; se conserva el registro más reciente.
+            var byIp = new Dictionary<string, PeerInfo>(StringComparer.OrdinalIgnoreCase);
+            var withoutIp = new Dictionary<string, PeerInfo>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (PeerInfo p in _discovery.GetPeers())
+            Action<PeerInfo> addOrMerge = peer =>
             {
-                if (p == null) continue;
-                result.Add(p);
-                if (!string.IsNullOrWhiteSpace(p.IPv4))
-                    discoveredIps.Add(p.IPv4.Trim());
-                if (!string.IsNullOrWhiteSpace(p.FullName))
-                    discoveredNames.Add(p.FullName.Trim());
-            }
+                if (peer == null || string.IsNullOrWhiteSpace(peer.FullName))
+                    return;
+
+                string ip = (peer.IPv4 ?? string.Empty).Trim();
+                if (!string.IsNullOrWhiteSpace(ip))
+                {
+                    if (!byIp.TryGetValue(ip, out PeerInfo current))
+                    {
+                        byIp[ip] = peer;
+                        return;
+                    }
+
+                    // Priorizar la información viva/reciente y no perder una huella conocida.
+                    PeerInfo preferred = peer.LastSeenUtc >= current.LastSeenUtc ? peer : current;
+                    PeerInfo other = ReferenceEquals(preferred, peer) ? current : peer;
+                    if (string.IsNullOrWhiteSpace(preferred.FullName)) preferred.FullName = other.FullName;
+                    if (string.IsNullOrWhiteSpace(preferred.Area)) preferred.Area = other.Area;
+                    if (string.IsNullOrWhiteSpace(preferred.MachineName)) preferred.MachineName = other.MachineName;
+                    if (string.IsNullOrWhiteSpace(preferred.FingerprintSha256)) preferred.FingerprintSha256 = other.FingerprintSha256;
+                    if (preferred.LastSeenUtc == DateTime.MinValue) preferred.LastSeenUtc = other.LastSeenUtc;
+                    byIp[ip] = preferred;
+                    return;
+                }
+
+                string identity = ((peer.MachineName ?? string.Empty).Trim() + "|" +
+                    (peer.FullName ?? string.Empty).Trim()).ToUpperInvariant();
+                if (identity == "|") return;
+                if (!withoutIp.TryGetValue(identity, out PeerInfo existing) ||
+                    peer.LastSeenUtc >= existing.LastSeenUtc)
+                    withoutIp[identity] = peer;
+            };
+
+            foreach (PeerInfo peer in _discovery.GetPeers())
+                addOrMerge(peer);
 
             foreach (AddressBookEntry entry in AddressBookStore.LoadAll())
             {
                 if (entry == null || string.IsNullOrWhiteSpace(entry.IPv4)) continue;
                 string ip = entry.IPv4.Trim();
-                string name = string.IsNullOrWhiteSpace(entry.FullName) ? ("Equipo " + ip) : entry.FullName.Trim();
-
-                if (discoveredIps.Contains(ip) || discoveredNames.Contains(name))
-                    continue;
-
-                result.Add(new PeerInfo
+                addOrMerge(new PeerInfo
                 {
-                    FullName = name,
+                    FullName = string.IsNullOrWhiteSpace(entry.FullName) ? ("Equipo " + ip) : entry.FullName.Trim(),
                     Area = string.IsNullOrWhiteSpace(entry.Area) ? (entry.GroupName ?? string.Empty) : entry.Area,
                     IPv4 = ip,
                     MachineName = ip,
@@ -1429,7 +1453,9 @@ namespace ONKOS.UI
                 });
             }
 
-            return result;
+            return byIp.Values.Concat(withoutIp.Values)
+                .OrderBy(p => p.FullName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         private static bool IsPeerOnline(PeerInfo peer)
