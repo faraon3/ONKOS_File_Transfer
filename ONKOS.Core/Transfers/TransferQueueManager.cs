@@ -715,7 +715,7 @@ namespace ONKOS.Core.Transfers
                     catch (Exception ex)
                     {
                         string targetIp = pendingInBatch[0].TargetIp;
-                        FileLogger.Instance.Warn("TransferQueue", $"Intento {attempt} fallido para lote ({pendingInBatch.Count} elem.) -> {targetIp} ({ex.Message}).");
+                        FileLogger.Instance.Error("TransferQueue", $"Intento {attempt} fallido para lote ({pendingInBatch.Count} elem.) -> {targetIp}. Detalle completo: {ex}", ex);
 
                         if (attempt >= _maxRetries)
                         {
