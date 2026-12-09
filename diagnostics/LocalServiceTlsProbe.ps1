@@ -9,8 +9,8 @@ $ErrorActionPreference = "Stop"
 $taskName = "ONKOS-TLS-LocalService-Diagnostic"
 $securityDir = "C:\ProgramData\ONKOS\security"
 $pfxPath = Join-Path $securityDir "identidad_equipo.pfx"
-$logPath = "C:\ProgramData\ONKOS\ONKOS_TLS_LocalService_Diagnostic.txt"
-$resultPath = "C:\ProgramData\ONKOS\ONKOS_TLS_LocalService_Result.txt"
+$logPath = "C:\ProgramData\ONKOS\security\ONKOS_TLS_LocalService_Diagnostic.txt"
+$resultPath = "C:\ProgramData\ONKOS\security\ONKOS_TLS_LocalService_Result.txt"
 
 function Write-ProbeLine {
     param([string]$Message)
