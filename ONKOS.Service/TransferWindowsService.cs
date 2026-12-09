@@ -219,6 +219,7 @@ namespace ONKOS.Service
         {
             string partPath = null;
             string senderFolder = null;
+            string diagnosticStage = "Inicio de conexión";
             string senderFingerprint = "SIN_HUELLA_" + remoteIp;
             string senderLabel = remoteIp;
             var receivedItemNames = new System.Collections.Generic.List<string>();
@@ -229,6 +230,7 @@ namespace ONKOS.Service
 
             try
             {
+                diagnosticStage = "Obtener flujo TCP";
                 using (client)
                 using (NetworkStream rawStream = client.GetStream())
                 using (SslStream sslStream = await SecureTransferProtocol.AuthenticateServerAsync(rawStream, token).ConfigureAwait(false))
@@ -238,6 +240,7 @@ namespace ONKOS.Service
                     sslStream.ReadTimeout = ioTimeout;
                     sslStream.WriteTimeout = ioTimeout;
 
+                    diagnosticStage = "Validar huella del certificado remoto";
                     senderFingerprint = SecureTransferProtocol.GetRemoteFingerprintSha256(sslStream);
                     if (string.IsNullOrWhiteSpace(senderFingerprint))
                         senderFingerprint = "SIN_HUELLA_" + remoteIp;
@@ -246,6 +249,7 @@ namespace ONKOS.Service
                     string senderArea;
                     string machineName;
                     int itemCount;
+                    diagnosticStage = "Leer cabecera del protocolo";
                     SecureTransferProtocol.ReadAndValidateHeader(
                         reader,
                         out senderName,
@@ -258,6 +262,7 @@ namespace ONKOS.Service
                         ? $"{senderName} ({remoteIp})"
                         : $"{senderName} — {senderArea} ({remoteIp})";
 
+                    diagnosticStage = "Consultar autorización del equipo";
                     string blockedReason;
                     bool blocked = ReceiverPolicyStore.IsBlocked(senderFingerprint, remoteIp, out blockedReason);
                     PeerTrustStatus trustStatus = blocked
@@ -306,6 +311,7 @@ namespace ONKOS.Service
                     {
                         token.ThrowIfCancellationRequested();
 
+                        diagnosticStage = "Leer manifiesto del elemento " + (i + 1) + " de " + itemCount;
                         ManifestItem manifest = SecureTransferProtocol.ReadAndValidateManifestItem(reader, _limits, accumulatedBatchBytes);
                         accumulatedBatchBytes += manifest.SizeBytes;
 
@@ -365,6 +371,7 @@ namespace ONKOS.Service
                         partPath = finalDest + "." + Guid.NewGuid().ToString("N").Substring(0, 6) + ".part";
                         string computedSha256;
 
+                        diagnosticStage = "Crear archivo temporal de recepción";
                         using (var output = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 262144, useAsync: true))
                         using (var sha = SHA256.Create())
                         {
@@ -402,6 +409,7 @@ namespace ONKOS.Service
                                 throw new IOException("No hay espacio suficiente para extraer la carpeta: " + extractionSpaceReason);
                         }
 
+                        diagnosticStage = "Finalizar archivo recibido y moverlo a destino";
                         finalDest = SecureTransferProtocol.GetNonOverwritingPath(desiredDest);
                         File.Move(partPath, finalDest);
                         partPath = null;
@@ -448,6 +456,7 @@ namespace ONKOS.Service
             }
             catch (Exception ex)
             {
+                FileLogger.Instance.Error("Service.Receive", $"Fallo en etapa '{diagnosticStage}' desde {remoteIp}; huella={senderFingerprint}; elemento='{itemName}'. Detalle completo: {ex}", ex);
                 CleanupPartialFile(partPath);
                 if (receivedItemNames.Count == 0)
                     CleanupEmptySenderFolder(senderFolder);
@@ -478,7 +487,7 @@ namespace ONKOS.Service
                 }
                 else
                 {
-                    FileLogger.Instance.Warn("Service.Receive", $"Conexión rechazada o fallida desde {remoteIp}: {ex.Message}");
+                    FileLogger.Instance.Warn("Service.Receive", $"Conexión rechazada o fallida desde {remoteIp} en etapa '{diagnosticStage}'; huella={senderFingerprint}; {ex.GetType().FullName}: {ex.Message}");
                 }
             }
             finally
