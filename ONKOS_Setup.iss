@@ -1,5 +1,5 @@
 #define MyAppName "ONKOS File Transfer 2.0"
-#define MyAppVersion "2.0.2"
+#define MyAppVersion "2.0.3"
 #define MyAppPublisher "Clínica ONKOS"
 #define MyAppExeName "ONKOSFileTransfer.exe"
 #define MyServiceExeName "ONKOS.TransferService.exe"
