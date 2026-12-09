@@ -79,7 +79,7 @@ try {
     $scriptPath = $MyInvocation.MyCommand.Path
     $actionArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $scriptPath + '" -RunAsProbe'
     $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $actionArgs
-    $principal = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\LOCAL SERVICE" -LogonType ServiceAccount -RunLevel Limited
+    $principal = New-ScheduledTaskPrincipal -UserId "S-1-5-19" -LogonType ServiceAccount -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -StartWhenAvailable
 
     Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings -Force | Out-Null
