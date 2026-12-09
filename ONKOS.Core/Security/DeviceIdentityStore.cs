@@ -62,6 +62,20 @@ namespace ONKOS.Core.Security
             using (var rsa = RSA.Create(2048))
             {
                 var req = new CertificateRequest(subjectName, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+                // New identities advertise both TLS roles explicitly. Existing deployed
+                // PFX files are deliberately preserved and are never rotated by an update.
+                req.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+                req.CertificateExtensions.Add(new X509KeyUsageExtension(
+                    X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment,
+                    critical: true));
+
+                var eku = new OidCollection();
+                eku.Add(new Oid("1.3.6.1.5.5.7.3.1")); // TLS Web Server Authentication
+                eku.Add(new Oid("1.3.6.1.5.5.7.3.2")); // TLS Web Client Authentication
+                req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(eku, critical: false));
+                req.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(req.PublicKey, critical: false));
+
                 DateTimeOffset now = DateTimeOffset.UtcNow;
                 using (X509Certificate2 selfSigned = req.CreateSelfSigned(now.AddDays(-1), now.AddYears(10)))
                 {
