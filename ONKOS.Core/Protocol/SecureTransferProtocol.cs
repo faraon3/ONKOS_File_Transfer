@@ -178,10 +178,15 @@ namespace ONKOS.Core.Protocol
             X509Certificate2 clientCert = DeviceIdentityStore.GetOrCreateCertificate();
             var certCollection = new X509Certificate2Collection { clientCert };
 
+            // Select the device identity explicitly. Schannel may otherwise decline
+            // a self-signed certificate when the server's acceptable-issuer list is empty.
+            // Trust is still enforced by the SHA-256 pin check immediately after handshake.
             var ssl = new SslStream(
                 rawStream,
                 leaveInnerStreamOpen: false,
-                userCertificateValidationCallback: (sender, cert, chain, errors) => true);
+                userCertificateValidationCallback: (sender, cert, chain, errors) => true,
+                userCertificateSelectionCallback: (sender, host, localCertificates, remoteCertificate, acceptableIssuers) =>
+                    SelectClientCertificate(localCertificates));
 
             ssl.ReadTimeout = 60000;
             ssl.WriteTimeout = 60000;
@@ -204,6 +209,21 @@ namespace ONKOS.Core.Protocol
                 ssl.Dispose();
                 throw;
             }
+        }
+
+        private static X509Certificate SelectClientCertificate(X509CertificateCollection localCertificates)
+        {
+            if (localCertificates == null || localCertificates.Count == 0)
+                return null;
+
+            for (int i = 0; i < localCertificates.Count; i++)
+            {
+                X509Certificate2 candidate = localCertificates[i] as X509Certificate2;
+                if (candidate != null && candidate.HasPrivateKey)
+                    return candidate;
+            }
+
+            return null;
         }
 
         public static string GetRemoteFingerprintSha256(SslStream sslStream)
